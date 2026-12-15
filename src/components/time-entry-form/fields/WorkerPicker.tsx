@@ -83,7 +83,7 @@ export function WorkerPicker({
         {selected ? selected.payee_name : 'Select worker...'}
       </Button>
       {open && !effectiveDisabled && (
-        <div className="mt-2 border rounded-lg bg-card shadow-md relative z-50 max-h-64 overflow-y-auto">
+        <div className="mt-2 border rounded-lg bg-card shadow-md relative z-50 max-h-64 overflow-y-auto overscroll-contain">
           {workers.map((worker) => (
             <button
               key={worker.id}

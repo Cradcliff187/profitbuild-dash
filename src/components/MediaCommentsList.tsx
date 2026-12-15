@@ -5,7 +5,6 @@ import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { toast } from 'sonner';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { useAuth } from '@/contexts/AuthContext';
 
 interface Comment {
@@ -84,8 +83,10 @@ export function MediaCommentsList({ mediaId }: MediaCommentsListProps) {
     );
   }
 
+  // A plain scroller: `max-h` on a ScrollArea root clips the list without
+  // letting it scroll, so only the first few comments were reachable.
   return (
-    <ScrollArea className="max-h-48">
+    <div className="max-h-48 overflow-y-auto overscroll-contain">
       <div className="space-y-2 p-2">
         {comments.map((comment) => {
           const isOwner = currentUserId === comment.user_id;
@@ -122,6 +123,6 @@ export function MediaCommentsList({ mediaId }: MediaCommentsListProps) {
           );
         })}
       </div>
-    </ScrollArea>
+    </div>
   );
 }

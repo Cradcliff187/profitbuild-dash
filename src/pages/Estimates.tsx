@@ -568,7 +568,11 @@ const EstimatesPage = () => {
           )}
           
           {isMobile && (
-            <Button
+            <>
+              {/* In-flow room for the floating button, so at the end of the list it
+                  does not sit on top of the last row. */}
+              <div className="h-20" aria-hidden="true" />
+              <Button
               variant="default"
               onClick={handleCreateNew}
               size="icon"
@@ -576,6 +580,7 @@ const EstimatesPage = () => {
             >
               <Plus className="h-6 w-6 !text-white" />
             </Button>
+            </>
           )}
         </TabsContent>
 

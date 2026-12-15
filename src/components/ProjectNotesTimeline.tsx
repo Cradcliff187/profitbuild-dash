@@ -106,7 +106,10 @@ export function ProjectNotesTimeline({ projectId, inSheet = false, hideComposer 
   }
 
   const renderNotesList = (variant: 'default' | 'compact', maxHeight?: string) => (
-    <ScrollArea className={maxHeight ? `flex-1 ${maxHeight}` : 'flex-1'}>
+    // Radix wraps the content in a `display: table` box, which grows to fit an
+    // unbreakable string (a long link) and makes the whole list slide sideways
+    // on a phone. `!block` lets it wrap instead.
+    <ScrollArea className={`[&>div>div]:!block ${maxHeight ? `flex-1 ${maxHeight}` : 'flex-1'}`}>
       <div className={`${variant === 'compact' ? 'p-1 space-y-1' : 'p-2 space-y-2'}`}>
         {notes.length > 0 ? (
           notes.map((note) => (

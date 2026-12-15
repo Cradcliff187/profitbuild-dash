@@ -590,7 +590,11 @@ export default function BranchBids() {
       {/* Mobile FAB — PageHeader hides actions on mobile so we surface the
           primary action here. Matches canonical Expenses / Projects pattern. */}
       {isMobile && (
-        <Button
+        <>
+          {/* In-flow room for the floating button, so at the end of the list it
+              does not sit on top of the last row. */}
+          <div className="h-20" aria-hidden="true" />
+          <Button
           variant="default"
           onClick={() => setShowCreateDialog(true)}
           size="icon"
@@ -598,6 +602,7 @@ export default function BranchBids() {
         >
           <Plus className="h-6 w-6 !text-white" />
         </Button>
+        </>
       )}
 
       {/* Create Dialog — makes a LEAD. Never a project, never a project number. */}

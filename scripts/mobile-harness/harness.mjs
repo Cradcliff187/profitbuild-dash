@@ -410,6 +410,29 @@ export function fakeDb({ projects: projectCount = 60, user = USERS.admin, flags 
       expenses: timeEntries,
       expenses_search: expensesSearch,
       branch_bids: leads,
+      // A few photos on the first project, for the photo viewer.
+      project_media: Array.from({ length: 4 }, (_, i) => ({
+        id: uuid('3ed1a000-', i + 1),
+        project_id: projects[0].id,
+        file_url: `${projects[0].id}/photo-${i + 1}.jpg`,
+        file_name: `photo-${i + 1}.jpg`,
+        file_type: 'image',
+        mime_type: 'image/jpeg',
+        file_size: 120000,
+        caption: `Harness photo ${i + 1}`,
+        description: null,
+        category: null,
+        thumbnail_url: null,
+        latitude: null,
+        longitude: null,
+        location_name: null,
+        device_model: null,
+        duration: null,
+        taken_at: `${dayStr(i)}T15:00:00+00:00`,
+        created_at: `${dayStr(i)}T15:00:00+00:00`,
+        updated_at: `${dayStr(i)}T15:00:00+00:00`,
+        uploaded_by: user.id,
+      })),
     },
     rpc: {
       get_time_entry_workers: () => [{ id: selfPayee.id, payee_name: selfPayee.payee_name, is_internal: true, is_active: true }],
@@ -555,6 +578,20 @@ export async function installSupabaseFake(context, db, options = {}) {
             'base64',
           ),
         });
+      }
+      // Batch signing (createSignedUrls) posts { paths: [...] } and expects an array back.
+      let body = {};
+      try {
+        body = request.postDataJSON() || {};
+      } catch {
+        // no body
+      }
+      if (Array.isArray(body.paths)) {
+        return json(
+          route,
+          200,
+          body.paths.map((p) => ({ path: p, signedURL: `/object/sign/harness/${encodeURIComponent(p)}?token=harness`, error: null })),
+        );
       }
       return json(route, 200, { signedURL: '/object/sign/harness/x.png?token=harness', Key: 'harness/x.png' });
     }

@@ -998,7 +998,11 @@ const Quotes = () => {
 
       {/* Mobile FAB */}
       {isMobile && view === 'list' && (
-        <Button
+        <>
+          {/* In-flow room for the floating button, so at the end of the list it
+              does not sit on top of the last row. */}
+          <div className="h-20" aria-hidden="true" />
+          <Button
           variant="default"
           onClick={() => navigate('/quotes/new')}
           size="icon"
@@ -1006,6 +1010,7 @@ const Quotes = () => {
         >
           <Plus className="h-6 w-6" />
         </Button>
+        </>
       )}
     </MobilePageWrapper>
   );

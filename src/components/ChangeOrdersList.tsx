@@ -835,7 +835,9 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
             onCreateNew();
           }}
           size="icon"
-          className="fixed bottom-6 right-6 h-14 w-14 rounded-full shadow-lg z-[60] pointer-events-auto"
+          // Sits ABOVE the project bottom bar (Note / Camera / Attach, ~77px tall):
+          // at bottom-6 it covered Attach. z-40 = same layer as the bar, below sheets.
+          className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] right-6 h-14 w-14 rounded-full shadow-lg z-40 pointer-events-auto"
         >
           <Plus className="h-6 w-6 !text-white" />
         </Button>

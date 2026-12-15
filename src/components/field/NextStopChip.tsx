@@ -106,7 +106,7 @@ export function NextStopChip({ className }: { className?: string }) {
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent
           side="bottom"
-          className="max-h-[80dvh] overflow-y-auto rounded-t-2xl sm:max-w-lg sm:mx-auto sm:inset-x-0 pb-[env(safe-area-inset-bottom)]"
+          className="max-h-[80dvh] overflow-y-auto touch-pan-y rounded-t-2xl sm:max-w-lg sm:mx-auto sm:inset-x-0 pb-[env(safe-area-inset-bottom)]"
         >
           <SheetHeader className="text-left">
             <SheetTitle>Today's stops</SheetTitle>
