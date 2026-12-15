@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { useHistoryState } from "@/hooks/useHistoryState";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
@@ -131,17 +132,19 @@ export const ExpensesList = React.forwardRef<ExpensesListRef, ExpensesListProps>
     const navigate = useNavigate();
     const queryClient = useQueryClient();
     const isMobile = useIsMobile();
-    const [pageSize, setPageSize] = useState(initialPageSize);
-    const [searchTerm, setSearchTerm] = useState("");
-    const [filterCategories, setFilterCategories] = useState<string[]>([]);
-    const [filterTransactionTypes, setFilterTransactionTypes] = useState<string[]>([]);
-    const [filterProjects, setFilterProjects] = useState<string[]>([]);
-    const [filterMatchStatuses, setFilterMatchStatuses] = useState<string[]>([]);
-    const [filterApprovalStatuses, setFilterApprovalStatuses] = useState<string[]>([]);
-    const [filterSplitStatuses, setFilterSplitStatuses] = useState<string[]>([]);
-    const [filterPayees, setFilterPayees] = useState<string[]>([]);
-    const [filterPayeeTypes, setFilterPayeeTypes] = useState<string[]>([]);
-    const [filterPeriod, setFilterPeriod] = useState<TimePeriodValue>(ALL_TIME_PERIOD);
+    // Search, filters, period, sort and expanded rows are remembered per history
+    // entry, so Back to this list (from a project, say) finds it as it was left.
+    const [pageSize, setPageSize] = useHistoryState('expenses.pageSize', initialPageSize);
+    const [searchTerm, setSearchTerm] = useHistoryState('expenses.search', "");
+    const [filterCategories, setFilterCategories] = useHistoryState<string[]>('expenses.filterCategories', () => []);
+    const [filterTransactionTypes, setFilterTransactionTypes] = useHistoryState<string[]>('expenses.filterTransactionTypes', () => []);
+    const [filterProjects, setFilterProjects] = useHistoryState<string[]>('expenses.filterProjects', () => []);
+    const [filterMatchStatuses, setFilterMatchStatuses] = useHistoryState<string[]>('expenses.filterMatchStatuses', () => []);
+    const [filterApprovalStatuses, setFilterApprovalStatuses] = useHistoryState<string[]>('expenses.filterApprovalStatuses', () => []);
+    const [filterSplitStatuses, setFilterSplitStatuses] = useHistoryState<string[]>('expenses.filterSplitStatuses', () => []);
+    const [filterPayees, setFilterPayees] = useHistoryState<string[]>('expenses.filterPayees', () => []);
+    const [filterPayeeTypes, setFilterPayeeTypes] = useHistoryState<string[]>('expenses.filterPayeeTypes', () => []);
+    const [filterPeriod, setFilterPeriod] = useHistoryState<TimePeriodValue>('expenses.period', ALL_TIME_PERIOD);
     const [selectedExpenses, setSelectedExpenses] = useState<string[]>([]);
     const [projects, setProjects] = useState<any[]>([]);
     const [payees, setPayees] = useState<any[]>([]);
@@ -149,14 +152,14 @@ export const ExpensesList = React.forwardRef<ExpensesListRef, ExpensesListProps>
     const [expenseToReassign, setExpenseToReassign] = useState<Expense | null>(null);
     const [splitDialogOpen, setSplitDialogOpen] = useState(false);
     const [expenseToSplit, setExpenseToSplit] = useState<Expense | null>(null);
-    const [expandedExpenses, setExpandedExpenses] = useState<Set<string>>(new Set());
-    const [expandedMobileCards, setExpandedMobileCards] = useState<Set<string>>(new Set());
+    const [expandedExpenses, setExpandedExpenses] = useHistoryState<Set<string>>('expenses.expandedRows', () => new Set());
+    const [expandedMobileCards, setExpandedMobileCards] = useHistoryState<Set<string>>('expenses.expandedCards', () => new Set());
     const [expenseSplits, setExpenseSplits] = useState<Record<string, ExpenseSplit[]>>({});
     const [calculatedTotal, setCalculatedTotal] = useState<number>(0);
     const [allocationSheetOpen, setAllocationSheetOpen] = useState(false);
     const [expenseToAllocate, setExpenseToAllocate] = useState<string | null>(null);
-    const [sortColumn, setSortColumn] = useState<string | null>(null);
-    const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+    const [sortColumn, setSortColumn] = useHistoryState<string | null>('expenses.sortColumn', null);
+    const [sortDirection, setSortDirection] = useHistoryState<'asc' | 'desc'>('expenses.sortDirection', 'asc');
 
     // ------------------------------------------------------------------
     // Data source: either `expenses` prop (project-scoped, pre-filtered)
@@ -944,6 +947,7 @@ export const ExpensesList = React.forwardRef<ExpensesListRef, ExpensesListProps>
       totalItems: sortedDisplayData.filter(r => !r._isSplitRow).length,
       pageSize: pageSize,
       initialPage: 1,
+      historyKey: 'expenses.page',
     });
 
     const paginatedData = sortedDisplayData.slice(pagination.startIndex, pagination.endIndex);
@@ -2099,7 +2103,7 @@ export const ExpensesList = React.forwardRef<ExpensesListRef, ExpensesListProps>
         ) : (
           <Card className="overflow-hidden">
             <CardContent className="p-0">
-              <div className="overflow-auto -mx-2 px-2 sm:mx-0 sm:px-0" style={{ maxHeight: 'calc(100vh - 400px)' }}>
+              <div data-scroll-restore="expenses-table" className="overflow-auto -mx-2 px-2 sm:mx-0 sm:px-0" style={{ maxHeight: 'calc(100vh - 400px)' }}>
                 <Table className="min-w-[1200px]">
                   <TableHeader className="sticky top-0 bg-muted z-20 border-b">
                     <TableRow className="h-8">

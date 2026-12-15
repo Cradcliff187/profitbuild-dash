@@ -1,9 +1,14 @@
-import { useState } from 'react';
+import { useHistoryState } from '@/hooks/useHistoryState';
 
 interface UsePaginationProps {
   totalItems: number;
   pageSize: number;
   initialPage?: number;
+  /**
+   * Give the list a name (e.g. "projects.page") to have its page number come
+   * back when the user returns with Back. Omit for the old behaviour.
+   */
+  historyKey?: string;
 }
 
 interface UsePaginationReturn {
@@ -23,10 +28,16 @@ export const usePagination = ({
   totalItems,
   pageSize,
   initialPage = 1,
+  historyKey,
 }: UsePaginationProps): UsePaginationReturn => {
-  const [currentPage, setCurrentPage] = useState(initialPage);
+  const [storedPage, setCurrentPage] = useHistoryState<number>(historyKey ?? null, initialPage);
 
   const totalPages = Math.ceil(totalItems / pageSize);
+  // A remembered page can outlive the rows that filled it (a filter was
+  // cleared elsewhere, rows were deleted). Show the last real page instead of
+  // an empty one. While nothing has loaded yet (totalPages 0) keep the stored
+  // page so it is still there when the rows arrive.
+  const currentPage = totalPages > 0 ? Math.min(storedPage, totalPages) : storedPage;
   
   const startIndex = (currentPage - 1) * pageSize;
   const endIndex = Math.min(startIndex + pageSize, totalItems);

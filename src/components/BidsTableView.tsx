@@ -286,7 +286,7 @@ export const BidsTableView = ({
     <>
       <Card className="overflow-hidden">
         <CardContent className="p-0">
-          <div className="overflow-auto -mx-2 px-2 sm:mx-0 sm:px-0" style={{ maxHeight: 'calc(100vh - 400px)' }}>
+          <div data-scroll-restore="leads-table" className="overflow-auto -mx-2 px-2 sm:mx-0 sm:px-0" style={{ maxHeight: 'calc(100vh - 400px)' }}>
             <Table>
               <TableHeader className="sticky top-0 bg-muted z-20 border-b">
                 <TableRow className="h-8">

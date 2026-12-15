@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useSearchParams, useNavigate, useParams, useLocation } from "react-router-dom";
+import { useHistoryState } from "@/hooks/useHistoryState";
 import { FileText, Plus, BarChart3, Download } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { MobilePageWrapper } from "@/components/ui/mobile-page-wrapper";
@@ -63,7 +64,8 @@ const Quotes = () => {
   const [quoteContracts, setQuoteContracts] = useState<Contract[]>([]);
   const [preSelectedEstimateId, setPreSelectedEstimateId] = useState<string | undefined>();
   const [returnUrl, setReturnUrl] = useState<string | null>(null);
-  const [searchFilters, setSearchFilters] = useState<QuoteSearchFilters>({
+  // Remembered per history entry, so Back to the list keeps the search and filters.
+  const [searchFilters, setSearchFilters] = useHistoryState<QuoteSearchFilters>('quotes.filters', {
     searchText: '',
     status: [],
     payeeName: [],

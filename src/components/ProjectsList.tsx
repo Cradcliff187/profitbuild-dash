@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useHistoryState } from "@/hooks/useHistoryState";
 import { Building2, Edit, Trash2, Plus, Filter, DollarSign, TrendingUp, TrendingDown, Target, AlertTriangle, Calculator, Copy, MoreHorizontal, FileText, Info, Eye, ArrowUpDown, ChevronRight, Navigation } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useRoles } from "@/contexts/RoleContext";
@@ -264,8 +265,9 @@ export const ProjectsList = ({
   const { isFieldWorkerOnly } = useRoles();
   const { navigateToProjectDetail } = useSmartNavigation();
   const [deleteConfirmProjectId, setDeleteConfirmProjectId] = useState<string | null>(null);
-  const [sortBy, setSortBy] = useState<'status' | 'number' | 'value'>('status');
-  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  // Remembered per history entry so Back from a project keeps the chosen sort.
+  const [sortBy, setSortBy] = useHistoryState<'status' | 'number' | 'value'>('projects.mobileSortBy', 'status');
+  const [sortOrder, setSortOrder] = useHistoryState<'asc' | 'desc'>('projects.mobileSortOrder', 'asc');
 
   // Build directions URL for the address tap target. iOS opens Apple Maps,
   // Android opens Google Maps native, fallback to web Google Maps. Mirrors
@@ -413,6 +415,7 @@ export const ProjectsList = ({
     totalItems: projects.length,
     pageSize,
     initialPage: 1,
+    historyKey: 'projects.mobilePage',
   });
 
   // Mirrors getStatusKPIs value1 — the primary financial figure shown on each card

@@ -13,8 +13,8 @@ it is the hand-off for whoever picks the work up next.
 
 | PR | What | State |
 |---|---|---|
-| **1** | Pull-to-refresh: false refreshes, blanked lists, blocked scrolling, pull polish (findings 1, 2, 3, 6) | **In review** — branch `claude/confident-ride-fwzvca` |
-| 2 | Back keeps search, filters, sort and scroll (finding 4) — Projects, then Estimates, Leads, Quotes, Expenses | Not started |
+| **1** | Pull-to-refresh: false refreshes, blanked lists, blocked scrolling, pull polish (findings 1, 2, 3, 6) | **Merged** (#234, `9d305e4`). Waiting for Chris to publish and check on his iPhone — nothing else merges until he says it is good |
+| 2 | Back keeps search, filters, sort and scroll (finding 4) — Projects, then Estimates, Leads, Quotes, Expenses | **Open, not merged** — branch `claude/mobile-back-keeps-place`. All five screens pass in the harness |
 | 3 | No full app reloads on in-app links; stop wasted loading; lint rule (findings 5, 7) | Not started |
 | 4+ | What the sweep finds, grouped by type | Sweep in progress |
 
@@ -90,12 +90,56 @@ container that never scrolls, so the lock cut the scroll chain to the window.
   a real pull has begun, and releases it when the pull or refresh ends.
 - **After:** Projects scrolls 590px on the same swipe; still scrolls after a pull.
 
-### 4. Back loses your place — PR 2 (not started)
+### 4. Back loses your place — FIXED in PR 2 (open, not merged)
 
-From 4,000px down Projects, open a job, go Back: lands near the top with sort,
-search and filters reset (all held in page state that is thrown away). The
-comment in `useScrollToTopOnNavigate.ts` and CLAUDE.md Gotcha #80 say Back
-keeps your place; on a phone it does not.
+**Confirmed** on main + PR 1 (phone harness, same test before and after):
+
+| Screen | Before | After |
+|---|---|---|
+| Projects (admin) | scroll 4000px → 470px; search lost; phone sort back to Status | 4000px → 4000px; search kept; sort still Number |
+| Projects (field worker) | 4000px → 0px; search and sort lost | 4000px → 4000px; kept |
+| Estimates | list → View → Close: 4000px → 286px, and the estimate opened already scrolled 286px down | 4000px → 4000px; the estimate opens at its top |
+| Leads | 2500px → 276px; search lost | 2500px → 2500px; kept |
+| Quotes | 2500px → 79px (search was kept: the page stays mounted) | 2500px → 2500px |
+| Expenses (All Expenses) | 4000px → 0px; search lost | 4000px → 4000px; kept |
+| Leads, desktop table | 1541px → 40px | 1541px → 1541px |
+| Time tab (field): tap a day from 150px down | jumps to 0px | stays at 150px (S12) |
+
+Why it happened: (a) search / filters / sort were plain component state, and
+the list component is destroyed when a row opens; (b) the browser tried to put
+the scroll back while the page was still showing its loader, so there was
+nothing to scroll to. The comment in `useScrollToTopOnNavigate.ts` claiming
+Back kept your place was wrong.
+
+What changed:
+
+- `src/hooks/useHistoryState.ts` — `useState` that is remembered per browser
+  history entry and restored only on Back / Forward. A fresh visit from the
+  menu starts clean (checked).
+- `src/hooks/useScrollToTopOnNavigate.ts` — records each entry's scroll
+  position, turns the browser's own restoration off, and on Back re-applies the
+  position as soon as the page is tall enough; gives up the moment the user
+  touches the screen. Also: `useKeepListScroll` for pages that swap list and
+  detail without a route change (Estimates), and `data-scroll-restore` for
+  lists that scroll in their own box (desktop tables).
+- Projects loads through a cached query, so Back paints the list at once
+  instead of the loader.
+- Remembered: Projects (search, filters, sort, page, page size), Estimates
+  (search, filters), Leads (search, filters, sort, page, page size), Quotes
+  (search, filters, sort), Expenses (search, all filters, period, sort, page,
+  expanded rows).
+
+Known limits (not regressions):
+
+- **Estimates**: View / Edit are still a swap inside the page, so the phone's
+  Back *gesture* leaves Estimates. The form's own Close / Back button returns
+  to the list where you were. Decision D14.
+- **Desktop Projects table**: its row link does a full page reload (finding 5),
+  which wipes everything remembered. Fixed by PR 3.
+- **Expenses "View Project"** from a row menu: same full reload until PR 3.
+- Tabs inside a page (Expenses, Time Entries) still reset the hidden tab's
+  filters. Decision D9.
+- Desktop Quotes and Estimates tables were not driven by the harness.
 
 ### 5. Full app reloads — PR 3 (not started)
 
@@ -155,12 +199,153 @@ Whole-app search for problems of the same kind, admin and field-worker screens:
 4. Wasted work — unused fetches, repeated fetches, whole tables for a few rows, full reloads.
 5. Taps with no immediate response, or that can fire twice.
 
-**State: searching.** Confirmed candidates get listed here with file, symptom
-and a call: *fix* (same kind, contained, screen otherwise unchanged) or
-*decide* (changes how a screen works, needs a database change, or is a large
-rewrite).
+**State: all four searches are back.** Everything below came from reading code. An
+item is only marked *verified* once it has been reproduced in the phone
+harness. Call: **fix** (same kind, contained, screen otherwise unchanged) or
+**decide** (changes how a screen works, needs a database change, or is a large
+rewrite — see "For Chris to decide").
 
-_(results pending — updated in the next commit)_
+### Taps — no response, or can fire twice
+
+A busy flag set on the first line of a handler does stop a double tap. These
+are the handlers with no flag, a flag set after a network wait, or a flag the
+button never re-renders from.
+
+| # | Where | Problem | Call | State |
+|---|---|---|---|---|
+| T1 | `ChangeOrdersList.tsx` `handleApprove` | Approve stays live for 5–6 requests; a second tap can create a second **accepted** auto-quote on the same lines (doubles committed cost) or throw an error after the first succeeded. Reject/Delete have the same gap but are harmless | fix | open |
+| T2 | `QuoteForm.tsx` `handleSave` (+ `Quotes.tsx`, `useProjectData.tsx` `handleSaveQuote`) | Create/Update Quote never disables. Create retries on a duplicate number, so a double tap makes two quotes; two overlapping updates can double the line items | fix | open |
+| T3 | `project-routes/QuoteEditRoute.tsx` | "Update Quote" on the project-scoped edit page (`/projects/:id/estimates/quotes/:quoteId/edit`) reloads and navigates but **never writes the quote** (`QuoteForm` only hands the quote to `onSave`; this route's `onSave` ignores it; the project-side `handleSaveQuote` is insert-only) | decide (D3) | confirmed by reading |
+| T4 | `PayeesList.tsx` / `PayeeForm.tsx` | Add/Update Payee reads a ref for `disabled`, so the button never greys out or says "Saving…"; second tap shows "Failed to save" after a success | fix | open |
+| T5 | `reports/SimpleReportBuilder.tsx` | Save Report can insert twice | fix | open |
+| T6 | `pages/TrainingAdmin.tsx` | Assign Training sends every assignee two e-mails on a double tap; content create inserts twice | fix | open |
+| T7 | `FieldVideoCapture`, `BidVideoCapture`, `FieldPhotoCapture`, `BidPhotoCapture` | Upload button's busy flag flips only inside the upload hook, after the page has already waited on a file read — a double tap uploads the same video twice | fix (page-local flag; the offline queue is not touched) | open |
+| T8 | `BidPhotoCapture`, `BidVideoCapture` | Says "uploaded" and throws the capture away when the upload failed (`upload()` returns null for both "failed" and "queued offline") | decide (D4) — the clean fix changes the upload hook that owns the offline queue | open |
+| T9 | `ExpensesList.tsx` row menu Delete; quote attachment Remove; Role Management role "×" | One tap deletes, no confirmation. Revenues already confirm | decide (D5) | open |
+| T10 | `ui/mobile-list-card.tsx` `handleCardTap` | Ignores a tap when any ancestor has `data-state`; Radix tab panels have one, so tapping a card body does nothing on Estimates, the project Estimates tab and the Documents hub (the ⋮ menu still works) | fix | **verified** in the harness: tapping a card body on Estimates does nothing |
+| T11 | `notes/NoteComposer.tsx` | Clears the text and closes before the save is known to have worked; a failed save loses the typed or dictated note | fix (sheet stays open, "Sending…", until saved) | open |
+| T12 | `TimeEntriesCardView`, `receipts/ReceiptsCardView` (+ action hooks) | Approve / Reject / bulk buttons show nothing until the network answers; double tap gives two toasts. Receipt actions also call `auth.getUser()` first | fix | open |
+| T13 | `schedule/FieldTaskCard.tsx` Mark Complete | No pending state (harmless duplicate) | fix | open |
+| T14 | `WorkOrderCard`, `WorkOrdersTableView`, `Projects.tsx` delete/bulk, `PdfPreviewModal` download, `ClientsList`, `PayeesList` toggles, `TaskEditPanel` Save, `ProjectEditForm` | No in-flight state; `ProjectEditForm` sets its flag after a network validation | fix the phone-visible ones | open |
+| T15 | `NoteCard` menu (16–20px) and Save/Cancel (24px), `mobile-list-card` ⋮ (32px), `NoteComposer` remove-attachment (24px) | Tap targets under 44px | fix by enlarging the hit area only, no visual change | open |
+
+Checked and already guarded: the time-entry sheets, receipt add/edit, Approve
+week, field and lead quick-action bars, lead screens, dispatch, expense /
+revenue / estimate / change-order forms, allocation sheets, document upload
+and edit, SMS, user admin.
+
+### Wasted work — unused, repeated or oversized loading
+
+Request counts are from reading the code, not a network trace.
+
+| # | Where | Problem | Call | State |
+|---|---|---|---|---|
+| W1 | `utils/companyBranding.ts` + AppLayout, AppSidebar, `branded-loader`, Auth | Finding 7: no cache; 8–9 requests per load, again on every loader and every resume | fix | PR 3 |
+| W2 | `AppLayout.tsx` must-change-password check | `profiles` re-read on every navigation | decide (D2 — session-adjacent) | open |
+| W3 | `hooks/useProjectData.tsx` | Field job hub loads every estimate version with all lines, all quotes, all expenses, change orders and a whole-company financials RPC that a field worker never sees. The RPC also runs after the rest instead of alongside | fix the ordering; decide (D6) skipping the admin data for field-only users | open |
+| W4 | `schedule/hooks/useScheduleTasks.ts` | Three one-after-another requests (`useProgressTracking`) whose result no field screen reads, and they hold the loader. Estimate lines fetched three times per hub load. Reload handler registered on both `visibilitychange` and `focus`, so every resume reloads twice | fix | open |
+| W5 | `notes/NoteComposer.tsx` → `useProjectNotes` | The closed composer on every mobile project page downloads the whole notes timeline | fix | open |
+| W6 | `ProjectDetailView.tsx` project switcher | ~205 projects loaded on mobile for a desktop-only popover | fix | open |
+| W7 | `schedule/MobileScheduleView.tsx` badges | Counts by downloading id lists | fix (head counts) | open |
+| W8 | `time-tracker/ReceiptsList.tsx` | `select('*')` on up to 1,000 receipts (includes the scan result blob), no stale time, refetched on every mount and focus | fix | open |
+| W8b | Receipt and media thumbnails | Full-size originals used as 40px thumbnails; `BidMediaGallery` images are not lazy | lazy: fix. Smaller files: decide (D7) | open |
+| W9 | `utils/ownTimeEntries.ts` `fetchMyPayeeIds` | Looked up again, in series, inside 5 time queries (4 identical requests on the Time tab) | fix | open |
+| W10 | `time-tracker/MobileTimeTracker.tsx` | Effect keyed on the whole `user` object reloads on every resume **and swaps the screen for a loader, which unmounts an open entry sheet** (half-typed entry lost on app switch). A 1-second timer re-renders the whole screen for a clock that shows minutes. 500 projects loaded before first paint for one button | fix | open |
+| W11 | `useTrainingAssignments`, `EditReceiptDialog`, `useReportTemplates` | `auth.getUser()` on mount/open (Gotcha #63) | fix | open |
+| W12 | `pages/Quotes.tsx` | All quotes then all estimates with every line, one after the other; the realtime listener reloads both behind a full-screen loader on any quote change by anyone | fix (parallel, silent refresh) | open |
+| W13 | `pages/Estimates.tsx` | Three serial requests; line items fetched with every estimate id in the URL and no paging, so it stops at 1,000 rows (list totals could be short) | fix | to verify |
+| W14 | `pages/Expenses.tsx` | Downloads every estimate with lines for a prop `ExpenseImportModal` never reads, again after every approve/delete/allocate. Invoices data loads on every tab | fix | open |
+| W15 | `pages/Projects.tsx` | Finding 7: all quotes downloaded and never read | fix | PR 3 |
+| W16 | `hooks/useTimeEntries.ts`, `pages/TimeEntries.tsx` | Statistics download nobody reads, after every list fetch. A 500ms timer re-renders the Receipts tab twice a second | fix | open |
+| W17 | `pages/Dashboard.tsx` | All projects loaded for a number that is never shown; one request per work order in a loop; Refresh blanks the page | fix | open |
+| W18 | `pages/WorkOrders.tsx` | Every expense row of every work order embedded to show a total; a fallback that repeats the same query | fix the dead fallback | open |
+| W19 | `hooks/useBidMedia.ts` | The lead-media realtime channel is torn down and re-joined on every render (new query-key array each render in the effect deps). Fix stabilises an existing subscription; it adds none | fix | open |
+| W20 | Feature flags (2 requests per flag), `useUnreadMentions` (`*`, no stale time), `WorkerPicker` | Small repeats | fix where trivial | open |
+
+Root cause behind several: `user` from `useAuth()` is a new object on every
+auth event, including every return to the app, so effects keyed on `[user]`
+re-run on each resume. The auth context is off-limits; consumers should depend
+on `user?.id`.
+
+Found clean: the field v2 screens (Today, Time, Projects, Notes, assignment
+detail), the paged expenses view, receipts admin data, dispatch, leads list,
+clients, payees, profit analysis.
+
+Not looked at in depth: Cost Analysis loading chain, report builder, Role
+Management, Settings, SMS, training admin, estimate/quote form internals.
+
+### Touch and scroll
+
+Read from code, then five of the mechanisms reproduced in touch-emulated
+Chrome against small static copies of the app's class strings ("probe") — not
+the running app, and not a real phone.
+
+| # | Where | What you see on the phone | Call | State |
+|---|---|---|---|---|
+| S1 | `hooks/useSwipeGesture.ts` — every photo / video viewer (Field Media, project Media, lead media, note attachments) | A plain **tap** is read as a swipe: tapping Delete, Edit, a comment box or the video controls jumps to the next photo (or closes the note viewer) first. The end position is only set on a move, so a tap compares against 0 or the last drag | fix | probe-confirmed |
+| S2 | `ChangeOrdersList.tsx` "+" button vs the project bottom bar | The round + sits on top of Attach in the Note / Camera / Attach bar | fix | open |
+| S3 | `MediaCommentsList.tsx`, `notes/MentionTextarea.tsx` (phone @mention picker) | List is cut off and cannot be scrolled — only the first few comments / team members are reachable (`max-h` on a ScrollArea root never scrolls) | fix | probe-confirmed |
+| S4 | Bottom sheets that scroll themselves: `EstimateForm` Create New Project, `bids/TouchComposer`, `field/NextStopChip` stops | Sheet will not move under a finger, so lower fields and Save cannot be reached (every bottom sheet is `touch-none`; these three are their own scroller) | fix (`touch-pan-y`) | probe-confirmed |
+| S5 | `TimelineStoryView.tsx` (Field Media > Timeline) | A fixed-height scroll box inside the scrolling page: two scrolls fight | fix (flow in the page on phones; day headers stop sticking there) | open |
+| S6 | `ChangeOrderModal`, `PdfPreviewModal`, `OfficeDocumentPreviewModal` (`!h-screen`), `ChangeOrderForm` footer | In a browser tab Save/Cancel sits partly below the screen; the form wobbles sideways ~12px | fix | open |
+| S7 | `PdfPreviewModal.tsx` (job > Drawings & docs), `TrainingViewer.tsx` | PDF shown in an iframe: iPhone shows page 1 only with no scroll or zoom; Android Chrome shows a blank frame | decide (D11) | suspected — needs a phone |
+| S8 | `NextStopChip`, Settings pills, old Time Tracker tabs, receipts select bar, lead timeline and media day headers | "Sticky" bars scroll away with the page. On a phone the window scrolls, and sticky pins to the nearest scroll container (`<main>`), which never scrolls | decide (D12) | probe-confirmed |
+| S9 | Eleven list pages with the floating "+" (Projects, Expenses, Quotes, Time Entries, Work Orders, Leads, Clients, Payees, Estimates, Reports, Training admin) | Scrolled to the end, the + covers the right side of the last row (on Time Entries, part of Reject) | fix (bottom padding) | open |
+| S10 | `notes/NoteLightbox`, `documents/DocumentPreviewModals`, `time-tracker/ProjectScheduleSelector` | The page behind an open viewer / picker still scrolls | fix | open |
+| S11 | `MentionTextarea` phone sheet, `QuickAddPayee` | Sheet opens with the keyboard up and its content behind it (React `autoFocus`) | fix | suspected |
+| S12 | `FieldTimeLanding` day tap (`?date=`, replace), `TimeEntries` `?view=`, `Expenses` `?tab=` | Picking a day from lower down the Time page snaps the page to the top | fix (in the scroll hook: no top reset for a same-page REPLACE) | **fixed in PR 2**, verified (150px → 0 before, stays at 150px after) |
+| S13 | `ProjectNotesTimeline.tsx` on a phone | A note with a long link makes the whole list slide sideways | fix | suspected on real data |
+| S14 | `ProjectPicker`, `WorkerPicker` inside the time-entry sheet | A scroll that starts on the short list moves the list, not the form | fix (`overscroll-contain`) | open |
+| S15 | `index.html` viewport (no `viewport-fit=cover`) | iPhone safe-area insets probably read as zero: bottom bars may not clear the home indicator | decide (D13) | suspected — needs a phone |
+| S16 | Photo viewers | Panning a zoomed photo sideways may flip photos | fix with S1 | suspected |
+
+Found clean: the filter sheet, the time-entry / receipt / copy-day sheets, the
+project section sheet, popovers and selects (Gotchas #48, #77), scroll locks
+(none left on), the field v2 screens, bottom-bar padding, mobile grids
+(Gotcha #78).
+
+### Blanking screens and lost state
+
+One root cause sits behind several of these (and behind W10): every time the
+app comes back to the front, the sign-in library re-announces the session and
+the auth context hands out a **new `user` object**. Every effect keyed on
+`[user]` runs again. Fix on the consumer side — depend on `user?.id`.
+
+| # | Where | What you see on the phone | Call | State |
+|---|---|---|---|---|
+| B1 | `notes/NoteComposer.tsx`, `ProjectNotesTimeline.tsx` edit | Same as T11: the note is cleared before the save is known to have worked | fix | open |
+| B2 | `time-tracker/MobileTimeTracker.tsx` (admins, managers, admin+field, flag-off field workers) | After unlocking the phone or switching back, the tracker flashes "Loading time tracker..." and a half-typed time entry or receipt is gone. Probably also when returning from the camera on Android | fix (`[user?.id]`, never flip the loading flag back on) | open |
+| B3 | `contexts/RoleContext.tsx` | Roles are refetched on every resume; one failed request empties them and the app swaps to the wrong role's screens until a full reload | decide (D8 — role/session code) | open |
+| B4 | `pages/Settings.tsx` | Start changing your phone number, glance at a text, come back: the field shows the old value | fix (`[user?.id, isAdmin]`) | open |
+| B5 | `schedule/MobileScheduleView.tsx` + `useScheduleTasks` | A failed background reload replaces the job's task list (and an open note sheet) with "Couldn't load the schedule" although the tasks are still in memory | fix (error card only when there are no tasks) | open |
+| B6 | `pages/Quotes.tsx` | Whole page flashes "Loading quotes..." after status change, attach, save, delete, accept — and on any quote change by anyone (realtime). On `/quotes/new` that wipes the half-typed quote | fix (same as Projects: never set loading back to true) | open |
+| B7 | `QuoteForm.tsx` seed effect (+ `QuoteEditRoute`, `Quotes.tsx`) | Editing a quote, switch to e-mail for the vendor's PDF, come back: every number typed is back to the saved value (the form re-seeds whenever data refetches) | fix (seed once per quote id) | open |
+| B8 | `pages/WorkOrders.tsx` | Blanks to "Loading work orders..." after every action, including cancelling the create dialog | fix | open |
+| B9 | `hooks/useLineItemControl.ts` (Cost Tracking) | Mark a line final / allocate and the page is replaced by "Loading line..." and returns at the top | fix (loading flag only — no calculation touched) | open |
+| B10 | `pages/RoleManagement.tsx` (+ `CreateUserModal`) | Page becomes skeletons after every role change; after creating a user the "copy the temporary password now" screen never shows | fix | open |
+| B11 | `RejectTimeEntryDialog.tsx` (time entries and receipts) | Rejection reason is lost if the reject fails | fix | open |
+| B12 | `useExpensesQuery.ts` / `ExpensesList.tsx` | All Expenses shows "No expenses found" between keystrokes while searching, so the page jumps | fix (keep previous rows while the next search loads) | open |
+| B13 | `pages/Dashboard.tsx` | Refresh replaces the whole dashboard with a loader | fix | open |
+| B14 | `ActivityFeedList.tsx` | "Load more" throws the feed away and scrolls it to the top | fix | open |
+| B15 | `Expenses.tsx`, `TimeEntries.tsx`, `MobileTimeTracker.tsx` tabs | Filters and list state reset when you look at another tab inside the page and come back | decide (D9) | open |
+| B16 | `QuoteForm.tsx` line-item effect | New quote: ticking another line resets the costs already typed on the other lines back to the estimate — can save wrong numbers | decide (D10 — data-entry behaviour) | open |
+| B17 | `useTimeEntries.ts` / `TimeEntriesTable.tsx` | Desktop table blanks and loses scroll after approve / reject / delete | fix | open |
+| B18 | `schedule/ProjectScheduleView.tsx` (desktop Gantt) | Blanks on every task save and on any line-item edit company-wide | fix (never set loading back to true) | open |
+| B19 | `timesheet/TimesheetWeek.tsx` | Team week flashes zero hours when stepping weeks | fix | open |
+| B20 | `contracts/ContractsListView.tsx` | Blanks after deleting a contract | fix | open |
+| B21 | `pages/TrainingViewer.tsx` | Android in a browser tab: rotating restarts the video behind a loader | fix | open |
+| B22 | `ChangeOrdersList.tsx` | A new or edited change order does not appear until you leave and return | fix (reload after the modal saves) | open |
+
+Also noted: `use-mobile.tsx` now treats every iOS device, iPads included, as
+mobile — CLAUDE.md Rule 35 still says iPads land on the desktop side.
+
+Found fine: the field v2 screens, the time-entry and receipt sheets (seeded
+once, close only on success), project detail loader, estimate edit form,
+expense / revenue forms, leads, clients, payees, dispatch, receipts admin,
+payment applications.
+
+Not audited: SMS, import history, estimate analytics, QuickBooks (flag off),
+line-item reports, timesheet grid, revenues list internals.
 
 ---
 
@@ -170,6 +355,18 @@ _(results pending — updated in the next commit)_
 |---|---|---|
 | D1 | Remove the Estimates realtime listener? (A2) | Yes. It reloads the list for every admin whenever anyone edits any estimate, and it is the pattern CLAUDE.md Gotchas #53/#55 moved away from. Pull-to-refresh and reload-after-save cover it. Not done here because removing it changes how the screen behaves. |
 | D2 | Cut the repeated `profiles` / `user_roles` requests on every page load? (A3) | Yes, but as its own change with a login test on each role — it lives in sign-in/session code, which this work was told not to touch. |
+| D3 | Make "Update Quote" on a project's quote edit page actually save? (T3) | **Yes — this is the most serious thing found.** Editing a quote from inside a project shows "Saving", returns to the list and writes nothing. The same edit from the Quotes page in the sidebar does save. Fix: use that same save for both. Not done here because it changes what a screen does to financial records and cannot be tested against the live database from this session. |
+| D4 | Lead photo/video capture says "uploaded" when the upload failed (T8) | Yes, fix. The clean fix changes the lead upload hook, which also owns the offline photo queue, so it was left alone. |
+| D5 | Ask "are you sure?" before one-tap deletes: an expense, a quote attachment, a user's role (T9) | Yes for all three. Revenues already ask. |
+| D6 | Stop loading estimates, quotes, expenses and company financials on the field worker's job screen (W3) | Yes. A field worker never sees them; it is the heaviest load on the most-used field screen. Needs a careful check of every screen that shares that loader. |
+| D7 | Make receipt and media thumbnails small files (W8b) | Yes, later. Either shrink photos before upload (the stored original gets smaller and loses its capture-time stamp unless handled) or use resized thumbnail links. |
+| D8 | Keep the last known roles when the role lookup fails on resume (B3) | Yes. Today one failed request after the phone wakes can drop a field worker onto admin screens until a full reload. It is role/session code, so it was left alone. A one-line alternative in the auth context (keep the same `user` object when the id has not changed) would fix B2, B3, B4 and W10 together. |
+| D9 | Keep filters when switching tabs inside a page — Expenses, Time Entries, old Time Tracker (B15) | Yes, by keeping the hidden tab mounted. Costs a little memory; changes nothing visible. |
+| D10 | New quote: ticking another line item resets costs already typed on other lines (B16) | Yes, fix — it can save wrong numbers. Left alone because it changes data-entry behaviour in a financial form. |
+| D11 | On phones, open PDFs in the phone's own viewer instead of an in-page frame (S7) | Probably yes, but check on your iPhone first: open a multi-page drawing from a job's Drawings & docs and see whether you can get past page 1. |
+| D12 | Make "sticky" bars really stick on phones — next-stop chip, tab strips, day headers (S8) | Chip only: yes, small. All of them: that means making the inner page area the scroller on phones, a large change that touches everything in PRs 1 and 2 — not recommended now. |
+| D13 | Add `viewport-fit=cover` so iPhone safe areas are honoured (S15) | Check first: on your iPhone, do the bottom tab bar and the Note / Camera / Attach bar sit clear of the home-indicator line? If they crowd it, yes. It shifts every safe-area padding at once, so it needs a before/after look on a real phone. |
+| D14 | Estimates: make View / Edit a real page address, so the phone's Back gesture returns to the list instead of leaving Estimates | Yes, as its own change (the Quotes page got the same treatment in April). PR 2 keeps the list position when you use the form's own Close / Back button. |
 
 ---
 
@@ -187,6 +384,15 @@ Nothing here has been run on a real iPhone or Android phone.
 6. Open the menu (top right), try to pull down behind it. Nothing reloads.
 7. Repeat 1 and 3 on Estimates, Expenses & Invoices (All Expenses tab), Clients and Time Entries.
 8. On All Expenses, pull to refresh: the "Loaded N of N" line and rows should stay put.
+
+**PR 2 — iPhone, from the home-screen icon (after it is merged and published):**
+
+1. Projects: type something in search, change the sort to Number, scroll well down, open a job, then go Back (swipe from the left edge). Same place, same search, same sort.
+2. Same on Leads and Quotes (open a row, swipe Back).
+3. Estimates: scroll down, open an estimate from its ⋮ menu → View. It should open at the top. Tap Close: the list is where you left it.
+4. Expenses & Invoices → All Expenses: search, scroll down, open the menu and go to another page, swipe Back.
+5. Open Projects from the menu again: it should start at the top with an empty search.
+6. Time tab: scroll down a little, tap a day in the week strip. The page should not jump to the top.
 
 **Things only a real phone can show:**
 
