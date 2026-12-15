@@ -15,7 +15,7 @@ it is the hand-off for whoever picks the work up next.
 |---|---|---|
 | **1** | Pull-to-refresh: false refreshes, blanked lists, blocked scrolling, pull polish (findings 1, 2, 3, 6) | **Merged** (#234, `9d305e4`). Waiting for Chris to publish and check on his iPhone — nothing else merges until he says it is good |
 | 2 | Back keeps search, filters, sort and scroll (finding 4) — Projects, then Estimates, Leads, Quotes, Expenses | **Open, not merged** — branch `claude/mobile-back-keeps-place`. All five screens pass in the harness |
-| 3 | No full app reloads on in-app links; stop wasted loading; lint rule (findings 5, 7) | Not started |
+| 3 | No full app reloads on in-app links; stop wasted loading; lint rule (findings 5, 7) | **Open, not merged** — branch `claude/mobile-no-full-reloads`, stacked on PR 2 (its diff includes PR 2 until that merges) |
 | 4+ | What the sweep finds, grouped by type | Sweep in progress |
 
 **Merge hold:** after PR 1 merges, nothing else merges until Chris confirms PR 1
@@ -141,24 +141,39 @@ Known limits (not regressions):
   filters. Decision D9.
 - Desktop Quotes and Estimates tables were not driven by the harness.
 
-### 5. Full app reloads — PR 3 (not started)
+### 5. Full app reloads — FIXED in PR 3 (open, not merged)
 
-In-app links that use `window.location.href` reload the whole app (sign-in
-check, roles, flags, branding, every chunk) instead of changing screens:
+**Confirmed**: ten in-app links set `window.location.href`, which reloads the
+whole app (bundle re-parsed, every query refetched, everything a page was
+remembering gone). All ten now use React Router:
 
-| File | Line (main `aac7c2b`) | Link |
-|---|---|---|
-| `src/pages/Projects.tsx` | 286 | Edit on a project card / row |
-| `src/components/ProjectsList.tsx` | 526, 580, 592 | phone card: open project, estimates, details |
-| `src/components/ProjectsTableView.tsx` | 252 | desktop row |
-| `src/components/ExpensesList.tsx` | 1354 | "View project" in the row menu |
-| `src/components/ExpenseAllocationSheet.tsx` | 665 | project link |
-| `src/components/EstimateActionsMenu.tsx` | 70 | "Create quote" |
-| `src/components/schedule/ProjectScheduleView.tsx` | 676 | "Go to estimates" |
-| `src/components/ExpenseImportModal.tsx` | 2439 | "Go to projects" |
+| File | Link |
+|---|---|
+| `src/pages/Projects.tsx` | Edit on a project card / row |
+| `src/components/ProjectsTableView.tsx` | desktop project row |
+| `src/components/ProjectsList.tsx` (×3) | desktop card branch — not rendered today (the page mounts this list on phones only); converted so the rule passes |
+| `src/components/ExpensesList.tsx` | "View Project" in the row menu |
+| `src/components/ExpenseAllocationSheet.tsx` | "View Project" |
+| `src/components/EstimateActionsMenu.tsx` | "Create quote" |
+| `src/components/schedule/ProjectScheduleView.tsx` | "Create Estimate" |
+| `src/components/ExpenseImportModal.tsx` | "View Unassigned Project" |
 
-Deliberate reloads that stay: `main.tsx:30` and `Settings.tsx:344` (app
-update), `ScheduleErrorBoundary.tsx:92` (error recovery).
+Left alone on purpose: `window.location.reload()` in `main.tsx` (new version),
+`Settings.tsx` (Force Update) and `ScheduleErrorBoundary.tsx` are deliberate
+reloads; `window.open(window.location.href, '_blank')` opens a second tab.
+
+**Lint rule**: `eslint-rules/in-app-navigation.js` blocks assigning
+`window.location` / `.href` and calling `.assign()` / `.replace()`. It is in
+the normal ESLint config (editor) and runs on its own as
+`npm run lint:navigation`, which `npm run pre-deploy` now calls — so the PR
+check enforces it. (The full `npm run lint` still reports long-standing
+problems elsewhere and cannot gate a PR yet.)
+
+Harness (`no-full-reloads.mjs`), before → after: Edit on a project card
+reloaded the app → no reload; Expenses > View Project reloaded → no reload;
+desktop project row reloaded, and Back reloaded again → neither. With the
+reload gone, the desktop Projects table now also keeps its scroll and search
+on Back (1704px → 1704px).
 
 ### 6. Smaller issues in the pull code — FIXED in PR 1
 
@@ -171,11 +186,19 @@ update), `ScheduleErrorBoundary.tsx:92` (error recovery).
 | A second finger (pinch) mid-pull | Resets the pull |
 | Every touch re-rendered the wrapper | Gesture state is in refs; state changes only while a pull is visible |
 
-### 7. Wasted loading — PR 3 (not started)
+### 7. Wasted loading — FIXED in PR 3 (open, not merged)
 
-- `Projects.tsx` downloads every quote and never uses the result.
-- `getCompanyBranding()` is not cached. Measured in the harness: **8–9
-  identical `company_branding_settings` requests on one page load**.
+- **Projects downloaded every quote and never read it.** Removed. Harness:
+  1 `quotes` request per Projects load → 0.
+- **`getCompanyBranding()` was not cached.** Measured 8 identical
+  `company_branding_settings` requests on one page load and 18 after opening
+  one more page. Now cached in memory for 10 minutes, shared between callers
+  that ask at the same moment, and never caching "no row" (so the signed-out
+  sign-in page cannot poison the signed-in app). Harness: 8 → 1, and 1 in
+  total after the next page. Unit-tested (`companyBranding.test.ts`).
+
+The rest of the wasted loading found by the sweep is in "The sweep" below
+(W2–W20).
 
 ---
 
@@ -240,7 +263,7 @@ Request counts are from reading the code, not a network trace.
 
 | # | Where | Problem | Call | State |
 |---|---|---|---|---|
-| W1 | `utils/companyBranding.ts` + AppLayout, AppSidebar, `branded-loader`, Auth | Finding 7: no cache; 8–9 requests per load, again on every loader and every resume | fix | PR 3 |
+| W1 | `utils/companyBranding.ts` + AppLayout, AppSidebar, `branded-loader`, Auth | Finding 7: no cache; 8–9 requests per load, again on every loader and every resume | fix | **fixed in PR 3** (8 → 1 requests) |
 | W2 | `AppLayout.tsx` must-change-password check | `profiles` re-read on every navigation | decide (D2 — session-adjacent) | open |
 | W3 | `hooks/useProjectData.tsx` | Field job hub loads every estimate version with all lines, all quotes, all expenses, change orders and a whole-company financials RPC that a field worker never sees. The RPC also runs after the rest instead of alongside | fix the ordering; decide (D6) skipping the admin data for field-only users | open |
 | W4 | `schedule/hooks/useScheduleTasks.ts` | Three one-after-another requests (`useProgressTracking`) whose result no field screen reads, and they hold the loader. Estimate lines fetched three times per hub load. Reload handler registered on both `visibilitychange` and `focus`, so every resume reloads twice | fix | open |
@@ -255,7 +278,7 @@ Request counts are from reading the code, not a network trace.
 | W12 | `pages/Quotes.tsx` | All quotes then all estimates with every line, one after the other; the realtime listener reloads both behind a full-screen loader on any quote change by anyone | fix (parallel, silent refresh) | open |
 | W13 | `pages/Estimates.tsx` | Three serial requests; line items fetched with every estimate id in the URL and no paging, so it stops at 1,000 rows (list totals could be short) | fix | to verify |
 | W14 | `pages/Expenses.tsx` | Downloads every estimate with lines for a prop `ExpenseImportModal` never reads, again after every approve/delete/allocate. Invoices data loads on every tab | fix | open |
-| W15 | `pages/Projects.tsx` | Finding 7: all quotes downloaded and never read | fix | PR 3 |
+| W15 | `pages/Projects.tsx` | Finding 7: all quotes downloaded and never read | fix | **fixed in PR 3** |
 | W16 | `hooks/useTimeEntries.ts`, `pages/TimeEntries.tsx` | Statistics download nobody reads, after every list fetch. A 500ms timer re-renders the Receipts tab twice a second | fix | open |
 | W17 | `pages/Dashboard.tsx` | All projects loaded for a number that is never shown; one request per work order in a loop; Refresh blanks the page | fix | open |
 | W18 | `pages/WorkOrders.tsx` | Every expense row of every work order embedded to show a total; a fallback that repeats the same query | fix the dead fallback | open |
@@ -393,6 +416,12 @@ Nothing here has been run on a real iPhone or Android phone.
 4. Expenses & Invoices → All Expenses: search, scroll down, open the menu and go to another page, swipe Back.
 5. Open Projects from the menu again: it should start at the top with an empty search.
 6. Time tab: scroll down a little, tap a day in the week strip. The page should not jump to the top.
+
+**PR 3 — iPhone (after it is merged and published):**
+
+1. Projects: open a card's ⋮ menu → Edit. It should open straight away, with no full-screen loader in between. Back returns to the list where you were.
+2. Expenses & Invoices → All Expenses: a row's ⋮ menu → View Project. Same: no loader, and Back returns to the expense list with your search still there.
+3. Moving between pages should no longer flash the logo loader as often.
 
 **Things only a real phone can show:**
 
