@@ -1,0 +1,45 @@
+# Phone test harness
+
+Drives the local dev server in touch-emulated Chromium at 390x844 with **every
+request to Supabase answered from fake in-memory data**. Nothing reaches the
+live database, and the app's Supabase address is not changed — requests are
+intercepted inside the browser.
+
+Used for the mobile usability work in [docs/MOBILE_USABILITY_PLAN.md](../../docs/MOBILE_USABILITY_PLAN.md):
+reproduce a problem here first, fix it, then run the same script again.
+
+## Run
+
+```bash
+npm run dev                      # http://localhost:5225
+node scripts/mobile-harness/pull-to-refresh.mjs admin /projects
+node scripts/mobile-harness/pull-to-refresh.mjs field /projects
+node scripts/mobile-harness/pull-to-refresh.mjs admin "/expenses?tab=list"
+```
+
+Each script prints one `PASS` / `FAIL` line per check and exits non-zero on a
+failure. Roles: `admin`, `field` (field worker only), `both`.
+
+Playwright is **not** a project dependency. The scripts load it from wherever
+Node can find it (`NODE_PATH`, a global install, or `npm i --no-save playwright`).
+Do not add it to `package.json`.
+
+If the dev server cannot bind IPv6 (some containers), start it with
+`npx vite --host 127.0.0.1` and run the scripts with
+`HARNESS_APP_URL=http://127.0.0.1:5225`.
+
+## What is in here
+
+| File | What it does |
+|---|---|
+| `harness.mjs` | `openApp({ role, device, path })` — signs in a fake user, fakes Supabase (tables, RPCs, auth, storage, realtime), returns the page plus a log of every faked request. `drag()` — a real finger drag through Chromium's input pipeline (native scrolling and the page's touch handlers both run). `scrollState()`, `countCalls()`. |
+| `pull-to-refresh.mjs` | Findings 1, 2, 3, 6: finger scrolls the list, mid-list drag never refreshes, pull at the top does, rows stay on screen, the page does not shift, cancelled touch, expanded card, open menu, lock released. |
+
+## Rules
+
+- Writes (`POST`/`PATCH`/`DELETE`) are swallowed by the fake — nothing is stored.
+- Fake rows are generated in `fakeDb()`. Add a table there when a screen needs it;
+  unknown tables answer `[]`.
+- Chromium is not an iPhone. iOS rubber-banding, the on-screen keyboard and the
+  home-screen (standalone) shell can only be checked on a real phone — the plan
+  doc lists what still needs that.

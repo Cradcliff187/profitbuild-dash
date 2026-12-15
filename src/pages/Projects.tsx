@@ -106,8 +106,12 @@ const Projects = () => {
 
   const loadProjects = async () => {
     try {
-      setIsLoading(true);
-      
+      // `isLoading` starts true and is only cleared below — it is never set
+      // back to true. A reload (pull-to-refresh, after a bulk status change or
+      // delete) swaps the rows in place; flipping the flag used to replace the
+      // whole list with the loader, which also unmounted the phone list and
+      // reset its sort.
+
       // Load all related data (exclude unassigned project and work orders)
       // Include reporting financials (total_invoiced, total_expenses) for complete/cancelled display.
       // The Settings > Developer toggle adds the SYS-TEST sandbox project (category=system) alongside
