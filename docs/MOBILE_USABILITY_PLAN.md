@@ -486,6 +486,14 @@ Nothing here should look different. These are things to notice, not steps:
 
 - `claude/confident-ride-fwzvca` is PR 1's branch. Later PRs each get their own
   `claude/mobile-…` branch off `main` so they can be open at the same time.
+- **The open PRs are a stack. Merge in this order, and only after Chris says
+  PR 1 (#234, merged) is good on his phone:** #235 (Back keeps place) → #236
+  (no full reloads) → #237 (no blank reloads) → #238 (touch and scroll) → #239
+  (taps) → #240 (less loading). Each branch was cut from the one before it, so
+  each PR's diff shows the earlier ones until they merge. `main` squash-merges
+  and requires an up-to-date branch: after each merge, bring the next branch up
+  to date with `git merge origin/main` (no rebase, no force-push), let
+  `pre-deploy` pass, then merge it. Never publish — Chris clicks Publish.
 - The dev server needs `npx vite --host 127.0.0.1` in containers without IPv6.
 - `npm run pre-deploy` is the CI gate; it does **not** run tests. Run
   `npx vitest run` yourself.
