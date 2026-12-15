@@ -104,7 +104,7 @@ src/
 | Media/AI | `enhance-caption`, `transcribe-audio`, `generate-media-report`, `generate-video-thumbnail` |
 | AI (live) | `ai-report-assistant` (heavily used — Reports AI), `enrich-estimate-items` (live estimate import), `scan-receipt` (receipt pre-fill — Rule 41; v4, verify_jwt true, deployed via MCP Oct 27 2026; Claude or OpenAI) |
 | Contracts | `generate-contract` (template-driven subcontractor project agreement; .docx placeholder substitution via JSZip) |
-| Sales | `lead-alert` (website contact-form screen → text + e-mail; `verify_jwt` false, gated by `x-lead-alert-key`; pg_cron `lead-alert-poll` every minute; v6 deployed direct-to-Supabase Nov 12 2026, source brought into the repo Nov 24 — Rule 46) |
+| Sales | `lead-alert` (website contact-form screen → text + e-mail; `verify_jwt` false, gated by `x-lead-alert-key`; pg_cron `lead-alert-poll` every minute; **deployed version 8, from the repo via MCP Dec 13 2026: fraud stage + text gate — Rule 49**; `index.ts` + `signals.ts` deploy together; screen runs on OpenAI `gpt-4o` because no `ANTHROPIC_API_KEY` is set) |
 | Invoices | `generate-invoice` (template-driven client invoice; mirrors generate-contract pipeline), `generate-invoice-description` (OpenAI gpt-4o-mini ≤150-word work-summary from approved estimate) |
 | QuickBooks (CSV flow, live) | `quickbooks-connect`, `quickbooks-callback`, `quickbooks-sync-customer`, `quickbooks-sync-project`, `quickbooks-bulk-sync-customers`, `quickbooks-bulk-sync-projects`, `quickbooks-backfill-ids` |
 | QuickBooks API (**in-dev — not production**) | `quickbooks-sync-receipt`, `quickbooks-sync-transactions` |
@@ -197,7 +197,7 @@ Always read full file contents (no truncation) before deploying via MCP. See `.c
 
 ## Database Migrations
 
-**406 sequential migrations** in `supabase/migrations/` (as of Nov 24, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
+**407 sequential migrations** in `supabase/migrations/` (as of Dec 13, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
 
 ### Critical Migration Rules
 
@@ -2147,6 +2147,43 @@ date and times hidden behind a tap, Approve only inside an expanded card) and th
   cmdk's keyboard highlight painted the first row solid orange, which read as "selected" on a touch screen.
   Optional `quickFilters` prop renders one-tap chips beside the Filters button on mobile (Pending / This week on
   Time Entries, Pending on Receipts). Desktop popovers are untouched.
+
+### 49. Nobody is texted about a website form unless it passed a fraud screen (Dec 13 2026)
+
+Decided by Chris, Dec 13 2026, after two fake-customer forms were texted to both phones (Serah Crowell 12/13 as "lead",
+Travis Julian 11/23 as "may not fit"). Since go-live on Nov 16 those were the ONLY two texts the alert had sent.
+Readable SQL: [docs/lead-alert-fraud-stage.sql](docs/lead-alert-fraud-stage.sql) (migration `20261213233806_lead_alert_fraud_stage`).
+
+**`lead-alert` fraud stage, deployed version 8** ([index.ts](supabase/functions/lead-alert/index.ts) + [signals.ts](supabase/functions/lead-alert/signals.ts)):
+every screened form gets a verdict AND a separate fraud call (`clear` / `suspect` / `fraud`).
+
+- **Code reads the signs, the model weighs them, code owns the gate.** `readSignals()` (pure module, unit-tested by
+  [leadAlertSignals.test.ts](src/utils/__tests__/leadAlertSignals.test.ts)) reads facts off the form: free e-mail with
+  a number, phone area code outside 513/283/859/937/326/812/930/606, no address / ZIP / permit number, placeholder
+  organization, an offer to send files or photos, a link. They go to the model in a `<signals>` block. **No single sign
+  is a verdict** — real leads write from gmail (Buckeye, Scott Fluegel) and from out-of-town phones (Bryan Cannon, 404).
+- **`textGate(verdict, fraud)` is the only rule for a text**: `lead`/`lead_not_fit` AND `fraud = clear` → text + e-mail
+  (reply-to = sender). `lead`/`lead_not_fit` with `suspect`/`fraud`, or `unscreened` → **held**: e-mail only, subject
+  "HELD, possible fraud, not texted", the signs listed, **no reply-to**. `not_lead`/`junk` → quiet.
+- **Daily digest** (first poll after 4 PM ET, only when there is something to list): one e-mail of every form set aside
+  without its own e-mail, so a wrongly screened lead is seen within a day. `lead_alert_forms.digested_at`,
+  `lead_alert_settings.last_digest_on`.
+- **Screen down**: the form is held as "not screened" and the health contacts get ONE text about the system (never
+  about a form), at most every six hours (`screen_alerted_at`).
+- **Replay before changing a prompt**: `{"action":"replay"}` screens every stored form and `{"action":"screen"}` one;
+  both change nothing, send nothing, and take optional `instructions` / `fraud_instructions` in the body, so a new
+  prompt is tried on real forms BEFORE it is saved. Call through `net.http_post` with the key read from settings
+  (same shape as the cron job), then read `net._http_response`.
+- Settings levers without a deploy: `screen_instructions` (verdict part) and the new `fraud_instructions` (fraud part).
+  The fraud stage itself is always appended and cannot be switched off from settings. Owner rulings now carry each
+  ruled form's signs to the model.
+- **Pass bar used at ship time** (25 stored forms): the three ruled leads (Body Alive, Medicare One Stop, Bryan Cannon)
+  text; Serah, Travis and every ruled junk form do not.
+
+**Pitfalls:** don't add a verdict to the texted set, and don't text on `unscreened` again; don't let code alone call
+fraud from one sign; don't put a reply-to on a held e-mail; don't change either prompt without a replay; the made-up
+`test_lead` is forced to `clear` on purpose (it proves texts arrive). Still true from Rule 46: the function reads only
+the website's form table.
 
 ---
 
