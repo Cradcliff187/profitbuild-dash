@@ -200,7 +200,9 @@ export const ActivityFeedList = ({
     }
   };
 
-  if (loading) {
+  // Skeleton only when there is nothing to show yet. "Load more" and a filter
+  // change keep the current rows (and the scroll position) until the new ones arrive.
+  if (loading && activities.length === 0) {
     return (
       <div className="space-y-2">
         {[1, 2, 3].map((i) => (

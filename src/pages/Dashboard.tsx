@@ -70,7 +70,8 @@ const Dashboard = () => {
   // approval counts now refresh on Dashboard mount + manual Refresh button.
 
   const loadDashboardData = async () => {
-    setLoading(true);
+    // Refresh keeps the dashboard on screen (the Refresh button spins instead).
+    // The flag starts true, so the loader still shows on first load (Gotcha #84).
     try {
       await Promise.all([
         loadActiveProjectCount(),

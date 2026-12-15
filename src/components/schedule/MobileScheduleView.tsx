@@ -482,7 +482,10 @@ export function MobileScheduleView({
         </div>
 
         {subPage === "schedule" &&
-          (error ? (
+          // The error card only when there is nothing to show. A failed
+          // background reload must not replace tasks that are still in memory
+          // (and unmount an open task or note sheet with them).
+          (error && !tasks.length ? (
             <Card className="p-6 text-center">
               <p className="text-sm font-medium mb-1">
                 Couldn't load the schedule

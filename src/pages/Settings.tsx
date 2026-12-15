@@ -92,7 +92,11 @@ const Settings = () => {
     // indicator just doesn't render. No blocking toasts; the existing
     // "Check for Updates" button is still the explicit user-driven path.
     fetchDeployStatus();
-  }, [user, isAdmin]);
+    // Keyed on the user's id, not the user object: the object is new every time
+    // the app comes back to the front, and re-running this re-seeds the profile
+    // fields — wiping whatever was being typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, isAdmin]);
 
   const fetchProfileData = async () => {
     if (!user) return;

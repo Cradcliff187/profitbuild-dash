@@ -16,7 +16,7 @@
  * see only their authorized rows.
  */
 
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Expense, ExpenseCategory } from "@/types/expense";
 import { parseDateOnly } from "@/utils/dateUtils";
@@ -48,6 +48,10 @@ export function useExpensesQuery(
   const query = useInfiniteQuery<ExpensesPage>({
     queryKey: ["expenses-search", filters],
     enabled: options.enabled ?? true,
+    // Each keystroke in the search box is a new key. Keep the previous rows on
+    // screen until the next result arrives, instead of flashing "No expenses
+    // found" (and collapsing the page) between letters.
+    placeholderData: keepPreviousData,
     initialPageParam: 0,
     queryFn: async ({ pageParam }) => {
       const page = (pageParam as number) ?? 0;

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Save, Plus, TrendingUp, TrendingDown, FileText, Download, Eye, Printer, MoreHorizontal, Trash2, Check, ChevronsUpDown, AlertTriangle } from "lucide-react";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
@@ -285,10 +285,19 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
     }
   }, [isEdit, initialQuote?.estimate_id, estimates, selectedEstimate]);
 
+  // Seed the form from the quote ONCE per quote, not every time the quote
+  // object gets a new identity. The parent's data refetches when the app comes
+  // back to the front (and on any realtime nudge) and hands down fresh — but
+  // identical — objects; re-seeding on those wiped whatever had been typed.
+  const seededQuoteIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (initialQuote) {
+      // The estimate list can arrive after the quote; pick it up without
+      // touching typed values (same estimate id = no change).
       const estimate = estimates.find(e => e.id === initialQuote.estimate_id);
-      if (estimate) setSelectedEstimate(estimate);
+      if (estimate) setSelectedEstimate(prev => (prev?.id === estimate.id ? prev : estimate));
+      if (seededQuoteIdRef.current === initialQuote.id) return;
+      seededQuoteIdRef.current = initialQuote.id;
       setDateReceived(initialQuote.dateReceived);
       setStatus(initialQuote.status);
       setValidUntil(initialQuote.valid_until);

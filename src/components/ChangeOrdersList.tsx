@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useQueryClient } from '@tanstack/react-query';
 import { Edit, Trash2, CheckCircle, X, MoreHorizontal, Link as LinkIcon, Plus, FileText, Search, Filter } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -53,7 +53,8 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
 
   const fetchChangeOrders = async () => {
     try {
-      setLoading(true);
+      // A reload keeps the list on screen; `loading` starts true, so the first
+      // load still shows "Loading change orders..." (Gotcha #84).
       const { data, error } = await supabase
         .from('change_orders')
         .select(`
@@ -78,6 +79,16 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
       fetchChangeOrders();
     }
   }, [projectId]);
+
+  // The create / edit form lives in a modal owned by the project page. When it
+  // closes, reload — a new or edited change order used to stay invisible until
+  // you left the page and came back.
+  const modalWasOpenRef = useRef(false);
+  useEffect(() => {
+    if (modalWasOpenRef.current && !isChangeOrderModalOpen && projectId) fetchChangeOrders();
+    modalWasOpenRef.current = isChangeOrderModalOpen;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isChangeOrderModalOpen]);
 
   const handleDelete = async (id: string) => {
     try {
