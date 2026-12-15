@@ -253,8 +253,10 @@ const EstimatesPage = () => {
 
   const loadEstimates = async () => {
     try {
-      setLoading(true);
-
+      // `loading` starts true and is only cleared below — it is never set back
+      // to true. A reload (pull-to-refresh, after a save/delete, the realtime
+      // listener) therefore swaps the rows in place instead of replacing the
+      // whole page with the loader and throwing away search, filters and tab.
       const { data: estimatesData, error: estimatesError } = await supabase
         .from("estimates")
         .select(

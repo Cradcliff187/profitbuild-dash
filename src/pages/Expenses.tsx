@@ -27,7 +27,7 @@ import { ColumnSelector } from "@/components/ui/column-selector";
 import { MobileResponsiveHeader } from "@/components/ui/mobile-responsive-header";
 import { parseDateOnly } from "@/utils/dateUtils";
 import { isProjectVisibleByCategory } from "@/utils/sandboxPreferences";
-import { invalidateExpenseCaches } from "@/utils/expenseCaches";
+import { EXPENSE_CACHE_KEYS, invalidateExpenseCaches } from "@/utils/expenseCaches";
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useQuickBooksSync } from '@/hooks/useQuickBooksSync';
 import { useUnapprovedExpensesCount } from '@/hooks/useUnapprovedExpensesCount';
@@ -492,8 +492,17 @@ const Expenses = () => {
     return <BrandedLoader message="Loading expenses..." />;
   }
 
+  // Pull-to-refresh. fetchData/fetchRevenues only reload estimates and
+  // invoices; the expense rows, the totals and the pending badge are TanStack
+  // queries, so without the invalidations a pull on "All Expenses" spun and
+  // reloaded nothing the user was looking at. Awaited so the spinner lasts as
+  // long as the reload; rows stay on screen while they refetch.
   const handleRefresh = async () => {
-    await Promise.all([fetchData(), fetchRevenues()]);
+    await Promise.all([
+      fetchData(),
+      fetchRevenues(),
+      ...EXPENSE_CACHE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+    ]);
   };
 
   return (

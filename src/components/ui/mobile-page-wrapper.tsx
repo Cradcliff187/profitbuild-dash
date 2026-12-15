@@ -19,6 +19,12 @@ interface MobilePageWrapperProps {
  * - Provides consistent page layout across application
  * - Follows construction industry data-dense standards
  * - Optional pull-to-refresh support for mobile PWA
+ *
+ * This element is NOT the page's scroller (the window is, on a phone). Never
+ * put `overscroll-behavior` or a touch lock on it: `overflow-x-hidden` makes
+ * it a scroll container that never scrolls, so a lock here cuts the scroll
+ * chain to the window and the list stops moving under the finger. The pull
+ * hook locks the root instead, and only while a pull is under way.
  */
 export function MobilePageWrapper({
   children,
@@ -36,7 +42,6 @@ export function MobilePageWrapper({
   }, [onRefresh]);
 
   const {
-    isPulling,
     isRefreshing,
     pullDistance,
     pullProgress,
@@ -58,7 +63,6 @@ export function MobilePageWrapper({
         className
       )}
       {...(shouldEnablePullToRefresh ? handlers : {})}
-      style={shouldEnablePullToRefresh && (isPulling || isRefreshing) ? { overscrollBehavior: 'none' } : undefined}
     >
       {/* Pull-to-refresh indicator */}
       {shouldEnablePullToRefresh && (
