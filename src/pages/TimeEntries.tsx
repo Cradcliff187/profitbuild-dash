@@ -398,7 +398,7 @@ const TimeEntriesPage = () => {
 
   // Handler for reject dialog
   const handleReject = async (reason: string) => {
-    await actions.handleReject(selection.selectedIds, reason);
+    return actions.handleReject(selection.selectedIds, reason);
   };
 
   // Fetch pending time entries count (all pending, not filtered)
@@ -836,9 +836,10 @@ const TimeEntriesPage = () => {
           open={!!rejectDialogEntry}
           onOpenChange={(open) => !open && setRejectDialogEntry(null)}
           entryCount={1}
-          onConfirm={(reason) => {
-            actions.handleReject([rejectDialogEntry.id], reason);
-            setRejectDialogEntry(null);
+          onConfirm={async (reason) => {
+            const ok = await actions.handleReject([rejectDialogEntry.id], reason);
+            if (ok) setRejectDialogEntry(null);
+            return ok;
           }}
         />
       )}
@@ -848,9 +849,7 @@ const TimeEntriesPage = () => {
         open={rejectDialogOpen}
         onOpenChange={setRejectDialogOpen}
         entryCount={selection.selectedIds.length}
-        onConfirm={(reason) => {
-          handleReject(reason);
-        }}
+        onConfirm={(reason) => handleReject(reason)}
       />
 
       {/* Bulk Delete Dialog */}

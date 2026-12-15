@@ -84,10 +84,10 @@ export const useTimeEntryActions = ({
   }, [user?.id, refreshTimeEntries, setSelectedIds]);
 
   const handleReject = useCallback(async (entryIds: string[], reason: string) => {
-    if (entryIds.length === 0) return;
+    if (entryIds.length === 0) return false;
     if (!reason || reason.trim().length === 0) {
       toast.error("Rejection reason is required");
-      return;
+      return false;
     }
 
     try {
@@ -117,6 +117,7 @@ export const useTimeEntryActions = ({
         setRejectDialogOpen(false);
       }
       refreshTimeEntries();
+      return true;
     } catch (error: any) {
       const errorMessage = error?.message || "Failed to reject entries";
       console.error('Time entry rejection error:', {
@@ -126,6 +127,7 @@ export const useTimeEntryActions = ({
         stack: error?.stack
       });
       toast.error(`Failed to reject ${entryIds.length} ${entryIds.length === 1 ? "entry" : "entries"}: ${errorMessage}`);
+      return false; // the caller keeps what was typed
     }
   }, [refreshTimeEntries, setSelectedIds, setRejectDialogOpen]);
 

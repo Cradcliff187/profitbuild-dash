@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useRef, useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -56,10 +56,14 @@ interface PayeeFormProps {
   defaultIsInternal?: boolean;
   defaultProvidesLabor?: boolean;
   isSubmittingRef?: React.MutableRefObject<boolean>;
+  /** Called when a save starts and ends, so a parent that owns the buttons can re-render them. */
+  onSubmittingChange?: (submitting: boolean) => void;
 }
 
-export const PayeeForm = ({ payee, onSuccess, onCancel, defaultPayeeType, defaultIsInternal, defaultProvidesLabor, isSubmittingRef }: PayeeFormProps) => {
+export const PayeeForm = ({ payee, onSuccess, onCancel, defaultPayeeType, defaultIsInternal, defaultProvidesLabor, isSubmittingRef, onSubmittingChange }: PayeeFormProps) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Synchronous: a second tap arrives before the state above has re-rendered.
+  const savingRef = useRef(false);
 
   // Internal employees are managed exclusively from Role Management.
   // When editing an existing internal payee we lock all fields except Notes.
@@ -71,6 +75,8 @@ export const PayeeForm = ({ payee, onSuccess, onCancel, defaultPayeeType, defaul
     if (isSubmittingRef) {
       isSubmittingRef.current = isSubmitting;
     }
+    onSubmittingChange?.(isSubmitting);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSubmitting, isSubmittingRef]);
 
   const form = useForm<PayeeFormData>({
@@ -108,6 +114,8 @@ export const PayeeForm = ({ payee, onSuccess, onCancel, defaultPayeeType, defaul
   }, [watchedPayeeType, form]);
 
   const onSubmit = async (data: PayeeFormData) => {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setIsSubmitting(true);
     try {
       // Locked internal payees: only notes are persisted.
@@ -199,6 +207,7 @@ export const PayeeForm = ({ payee, onSuccess, onCancel, defaultPayeeType, defaul
       console.error("Error saving payee:", error);
       toast.error("Failed to save payee");
     } finally {
+      savingRef.current = false;
       setIsSubmitting(false);
     }
   };

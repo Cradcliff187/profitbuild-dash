@@ -13,12 +13,17 @@ import { ErrorBoundary } from '@/components/ui/error-boundary';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { isWebPlatform } from '@/utils/platform';
 import { toast } from 'sonner';
+import { useBusyKeys } from '@/hooks/useBusyAction';
 
 export default function BidPhotoCapture() {
   const { id: bidId } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { capturePhoto, isCapturing } = useCameraCapture();
   const { upload, isUploading, progress } = useBidMediaUpload();
+  // A second tap can land before the upload hook reports it is busy, so the
+  // buttons are guarded here, synchronously.
+  const uploadBusy = useBusyKeys();
+  const uploadStarting = uploadBusy.anyBusy();
   const metadata = useCaptureMetadata();
   const captions = useCaptionFlow();
   const [capturedPhotoUri, setCapturedPhotoUri] = useState<string | null>(null);
@@ -283,19 +288,19 @@ export default function BidPhotoCapture() {
                 <Button
                   variant="outline"
                   onClick={handleDiscard}
-                  disabled={isUploading}
+                  disabled={uploadStarting || isUploading}
                   className="flex-1"
                 >
                   <X className="h-4 w-4 mr-2" />
                   Discard
                 </Button>
                 <Button
-                  onClick={handleUploadAndContinue}
-                  disabled={isUploading}
+                  onClick={() => uploadBusy.run('upload', handleUploadAndContinue)}
+                  disabled={uploadStarting || isUploading}
                   className="flex-1"
                 >
                   <Check className="h-4 w-4 mr-2" />
-                  {isUploading ? 'Uploading...' : 'Upload & Continue'}
+                  {uploadStarting || isUploading ? 'Uploading...' : 'Upload & Continue'}
                 </Button>
               </div>
             </div>

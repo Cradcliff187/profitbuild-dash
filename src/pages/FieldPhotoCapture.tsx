@@ -13,6 +13,7 @@ import { ErrorBoundary } from '@/components/ui/error-boundary';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { isWebPlatform, isIOSPWA } from '@/utils/platform';
 import { toast } from 'sonner';
+import { useBusyKeys } from '@/hooks/useBusyAction';
 import type { ProjectMedia } from '@/types/project';
 
 export default function FieldPhotoCapture() {
@@ -20,6 +21,10 @@ export default function FieldPhotoCapture() {
   const { navigateToProjectMedia, navigateToProjectDetail } = useSmartNavigation();
   const { capturePhoto, isCapturing } = useCameraCapture();
   const { upload, isUploading, progress } = useProjectMediaUpload(projectId!);
+  // A second tap can land before the upload hook reports it is busy, so the
+  // buttons are guarded here, synchronously.
+  const uploadBusy = useBusyKeys();
+  const uploadStarting = uploadBusy.anyBusy();
   const metadata = useCaptureMetadata();
   const captions = useCaptionFlow();
   const [capturedPhotoUri, setCapturedPhotoUri] = useState<string | null>(null);
@@ -298,7 +303,7 @@ export default function FieldPhotoCapture() {
                 variant="default" 
                 className="w-full text-base font-semibold"
                 size="xl"
-                disabled={isUploading}
+                disabled={uploadStarting || isUploading}
               >
                 <Mic className="h-5 w-5 mr-2" />
                 Voice Caption (Recommended)
@@ -313,7 +318,7 @@ export default function FieldPhotoCapture() {
                 variant="outline" 
                 className="w-full"
                 size="sm"
-                disabled={isUploading}
+                disabled={uploadStarting || isUploading}
               >
                 <MessageSquare className="h-3 w-3 mr-1" />
                 Type Caption Instead
@@ -321,8 +326,8 @@ export default function FieldPhotoCapture() {
             </div>
             
             <Button
-              onClick={handleUploadAndContinue}
-              disabled={isUploading}
+              onClick={() => uploadBusy.run('upload', handleUploadAndContinue)}
+              disabled={uploadStarting || isUploading}
               className="w-full"
               size="xl"
             >
@@ -331,7 +336,7 @@ export default function FieldPhotoCapture() {
             </Button>
             <Button
               onClick={() => setCapturedPhotoUri(null)}
-              disabled={isUploading}
+              disabled={uploadStarting || isUploading}
               variant="ghost"
               className="w-full"
             >

@@ -17,6 +17,7 @@ import { getVideoDuration } from '@/utils/videoUtils';
 import { isWebPlatform } from '@/utils/platform';
 import { convertMovToM4a } from '@/utils/movToM4a';
 import { toast } from 'sonner';
+import { useBusyKeys } from '@/hooks/useBusyAction';
 import { showCaptionPrompt, CAPTION_PROMPTS } from '@/components/CaptionPromptToast';
 
 export default function FieldVideoCapture() {
@@ -25,6 +26,10 @@ export default function FieldVideoCapture() {
 
   const { startRecording, isRecording } = useVideoCapture();
   const { upload, isUploading } = useProjectMediaUpload(projectId!);
+  // A second tap can land before the upload hook reports it is busy (the file
+  // is read first), so the buttons are guarded here, synchronously.
+  const uploadBusy = useBusyKeys();
+  const uploadStarting = uploadBusy.anyBusy();
   const { transcribe, error: transcriptionError } = useAudioTranscription();
   const metadata = useCaptureMetadata();
   const captions = useCaptionFlow();
@@ -441,14 +446,14 @@ export default function FieldVideoCapture() {
                 <Button
                   variant="outline"
                   onClick={handleRetake}
-                  disabled={isUploading || isAutoTranscribing}
+                  disabled={uploadStarting || isUploading || isAutoTranscribing}
                 >
                   <RotateCcw className="h-4 w-4 mr-2" />
                   Retake
                 </Button>
                 <Button
-                  onClick={handleUploadAndContinue}
-                  disabled={isUploading || isAutoTranscribing}
+                  onClick={() => uploadBusy.run('upload', handleUploadAndContinue)}
+                  disabled={uploadStarting || isUploading || isAutoTranscribing}
                 >
                   <Check className="h-4 w-4 mr-2" />
                   Upload & Continue
@@ -458,8 +463,8 @@ export default function FieldVideoCapture() {
               <Button
                 variant="secondary"
                 className="w-full"
-                onClick={handleUploadAndReview}
-                disabled={isUploading || isAutoTranscribing}
+                onClick={() => uploadBusy.run('upload', handleUploadAndReview)}
+                disabled={uploadStarting || isUploading || isAutoTranscribing}
               >
                 Upload & Review Gallery
               </Button>

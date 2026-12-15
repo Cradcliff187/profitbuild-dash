@@ -7,6 +7,7 @@
  * entries per screen where the old cards showed two.
  */
 import { useMemo } from "react";
+import { useBusyKeys } from "@/hooks/useBusyAction";
 import { Clock, CheckCircle, XCircle, Trash2, ChevronRight } from "lucide-react";
 import { format } from "date-fns";
 import { Card, CardContent } from "@/components/ui/card";
@@ -45,7 +46,7 @@ interface TimeEntriesCardViewProps {
   selectedIds: string[];
   onSelectOne: (id: string, checked: boolean) => void;
   onEdit: (entry: TimeEntry) => void;
-  onApprove: (entryId: string) => void;
+  onApprove: (entryId: string) => void | Promise<void>;
   onReject: (entry: TimeEntry) => void;
   canApprove: boolean;
   canReject: boolean;
@@ -110,6 +111,9 @@ export const TimeEntriesCardView = ({
   onBulkDelete,
   onClearSelection,
 }: TimeEntriesCardViewProps) => {
+  // Approve shows nothing until the network answers; without this a second tap
+  // fired a second request (and a second "approved" toast).
+  const rowBusy = useBusyKeys();
   // Entries arrive newest-first; group consecutive rows that share a date.
   const groups = useMemo(() => {
     const out: { date: string; entries: TimeEntry[]; hours: number }[] = [];
@@ -234,13 +238,18 @@ export const TimeEntriesCardView = ({
                   {status === "pending" && (canApprove || canReject) && (
                     <div className="flex gap-2 pb-2.5 pl-11 pr-3">
                       {canApprove && (
-                        <Button size="sm" className="h-10 flex-1" onClick={() => onApprove(entry.id)}>
+                        <Button
+                          size="sm"
+                          className="h-10 flex-1"
+                          disabled={rowBusy.isBusy(entry.id)}
+                          onClick={() => rowBusy.run(entry.id, () => onApprove(entry.id))}
+                        >
                           <CheckCircle className="mr-1.5 h-4 w-4" />
-                          Approve
+                          {rowBusy.isBusy(entry.id) ? "Approving..." : "Approve"}
                         </Button>
                       )}
                       {canReject && (
-                        <Button size="sm" variant="outline" className="h-10 flex-1" onClick={() => onReject(entry)}>
+                        <Button size="sm" variant="outline" className="h-10 flex-1" disabled={rowBusy.isBusy(entry.id)} onClick={() => onReject(entry)}>
                           <XCircle className="mr-1.5 h-4 w-4" />
                           Reject
                         </Button>

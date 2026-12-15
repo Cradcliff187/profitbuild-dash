@@ -24,7 +24,7 @@ interface ProjectNotesTimelineProps {
 }
 
 export function ProjectNotesTimeline({ projectId, inSheet = false, hideComposer = false }: ProjectNotesTimelineProps) {
-  const { notes, isLoading, updateNote, deleteNote } = useProjectNotes(projectId);
+  const { notes, isLoading, updateNoteAsync, deleteNote } = useProjectNotes(projectId);
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
@@ -47,9 +47,15 @@ export function ProjectNotesTimeline({ projectId, inSheet = false, hideComposer 
     setEditText('');
   };
 
-  const handleSaveEdit = () => {
+  const handleSaveEdit = async () => {
     if (!editingNoteId || !editText.trim()) return;
-    updateNote({ id: editingNoteId, text: editText.trim() });
+    // Close the edit box only once the save has worked — otherwise a failed
+    // save threw the edited text away.
+    try {
+      await updateNoteAsync({ id: editingNoteId, text: editText.trim() });
+    } catch {
+      return; // the mutation has already toasted; keep the text
+    }
     setEditingNoteId(null);
     setEditText('');
   };

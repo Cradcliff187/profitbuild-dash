@@ -88,11 +88,11 @@ export const useReceiptActions = ({
   const handleRejectReceipt = useCallback(async (receiptId: string, reason: string) => {
     if (!receiptId) {
       toast.error('Invalid receipt ID');
-      return;
+      return false;
     }
     if (!reason || reason.trim().length === 0) {
       toast.error('Rejection reason is required');
-      return;
+      return false;
     }
 
     try {
@@ -124,6 +124,7 @@ export const useReceiptActions = ({
         setReceiptToReject(null);
       }
       loadReceipts();
+      return true;
     } catch (error: any) {
       const errorMessage = error?.message || 'Failed to reject receipt';
       console.error('Receipt rejection error:', {
@@ -133,6 +134,7 @@ export const useReceiptActions = ({
         stack: error?.stack
       });
       toast.error(`Failed to reject receipt: ${errorMessage}`);
+      return false; // the caller keeps what was typed
     }
   }, [loadReceipts, setRejectDialogOpen, setReceiptToReject]);
 
