@@ -160,14 +160,12 @@ interface ExpenseImportModalProps {
   open: boolean;
   onClose: () => void;
   onSuccess: () => void;
-  estimates: any[];
 }
 
 export const ExpenseImportModal: React.FC<ExpenseImportModalProps> = ({ 
   open, 
   onClose, 
-  onSuccess, 
-  estimates 
+  onSuccess
 }) => {
   const navigate = useNavigate();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);

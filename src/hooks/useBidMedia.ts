@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import type { BidMedia } from '@/types/bid';
 
@@ -25,7 +25,13 @@ export function useBidMedia(
 ): UseBidMediaResult {
   const queryClient = useQueryClient();
 
-  const queryKey = ['bid-media', bidId, options?.fileType, options?.limit, options?.offset];
+  // Memoised: as a fresh array on every render it was a changing dependency of
+  // the effect below, which left and re-joined the realtime channel on every
+  // render of the lead page.
+  const fileType = options?.fileType;
+  const limit = options?.limit;
+  const offset = options?.offset;
+  const queryKey = useMemo(() => ['bid-media', bidId, fileType, limit, offset], [bidId, fileType, limit, offset]);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey,

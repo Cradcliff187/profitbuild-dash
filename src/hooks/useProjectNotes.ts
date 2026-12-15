@@ -11,7 +11,16 @@ interface AddNoteParams {
   mentionedUserIds?: string[];
 }
 
-export function useProjectNotes(projectId: string) {
+interface UseProjectNotesOptions {
+  /**
+   * `false` for a caller that only writes (the composer): it does not download
+   * the notes timeline. The composer sits, closed, on every phone project page,
+   * so it used to fetch every note of the project just to offer a Send button.
+   */
+  loadNotes?: boolean;
+}
+
+export function useProjectNotes(projectId: string, { loadNotes = true }: UseProjectNotesOptions = {}) {
   const queryClient = useQueryClient();
   const queryKey = ['project-notes', projectId];
   // The Notes tab badge in MobileScheduleView uses a separate query key
@@ -40,6 +49,7 @@ export function useProjectNotes(projectId: string) {
       if (error) throw error;
       return data as ProjectNote[];
     },
+    enabled: loadNotes,
   });
 
   const addNoteMutation = useMutation({

@@ -5,7 +5,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { ScheduleTask, TaskDependency } from '@/types/schedule';
-import { useProgressTracking } from './useProgressTracking';
 import { isSchedulableCategory, parseScheduleNotes } from '@/utils/scheduleNotes';
 
 interface UseScheduleTasksProps {
@@ -26,14 +25,11 @@ export function useScheduleTasks({
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
   
-  // Track progress from expenses
-  const {
-    getTaskProgress,
-    getTaskActualCost,
-    isLoading: progressLoading,
-    refetch: refreshProgress
-  } = useProgressTracking(projectId);
-  
+  // This hook backs only the field job hub. It used to run useProgressTracking
+  // too: three more requests, one after the other (every approved line, every
+  // change-order line, every expense correlation with its amount) to fill
+  // `progress` and `actual_cost` — which no field screen reads — and the hub's
+  // loader waited on them. The desktop Gantt has its own copy of that hook.
 
   /**
    * Load tasks from database
@@ -148,8 +144,15 @@ export function useScheduleTasks({
   loadTasksRef.current = loadTasks;
 
   useEffect(() => {
+    // Coming back to the app fires BOTH events, so without the gap check every
+    // resume loaded the task list twice.
+    let lastReload = 0;
     const onFocus = () => {
-      if (document.visibilityState === 'visible') loadTasksRef.current();
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastReload < 2000) return;
+      lastReload = now;
+      loadTasksRef.current();
     };
     document.addEventListener('visibilitychange', onFocus);
     window.addEventListener('focus', onFocus);
@@ -226,7 +229,7 @@ export function useScheduleTasks({
         category: item.category,
         start: startDate.toISOString().split('T')[0],
         end: endDate.toISOString().split('T')[0],
-        progress: getTaskProgress(item.id),
+        progress: 0, // not shown on the field hub; see the note at the top of the hook
         dependencies: dependencies,
         custom_class: isChangeOrder ? 'change-order' : item.category,
         isChangeOrder,
@@ -235,7 +238,7 @@ export function useScheduleTasks({
         has_multiple_phases: hasMultiplePhases,
         completed: completed,
         estimated_cost: item.total_cost || 0,
-        actual_cost: getTaskActualCost(item.id),
+        actual_cost: 0, // not shown on the field hub
         payee_id: undefined,
         payee_name: undefined,
         change_order_number: coNumber
@@ -350,12 +353,11 @@ export function useScheduleTasks({
   
   return {
     tasks,
-    isLoading: isLoading || progressLoading,
+    isLoading,
     error,
     loadTasks,
     updateTask,
     updateTaskDates,
-    refreshProgress
   };
 }
 

@@ -371,29 +371,32 @@ const Quotes = () => {
       // setting it back to true here swapped the whole page for the loader and
       // threw away scroll position, open forms and list state (Gotcha #84).
 
-      // Fetch quotes with related data
-      const { data: quotesData, error: quotesError } = await supabase
-        .from('quotes')
-        .select(`
+      // Quotes and estimates do not depend on each other: ask for both at once
+      // instead of waiting for the first before starting the second.
+      const [quotesResult, estimatesResult] = await Promise.all([
+        supabase
+          .from('quotes')
+          .select(`
           *,
           payees(payee_name),
           projects(project_number, project_name, client_name),
           quote_line_items(*)
-        `);
-      
+        `),
+        supabase
+          .from('estimates')
+          .select(`
+          *,
+          projects(project_number, project_name, client_name),
+          estimate_line_items(*)
+        `),
+      ]);
+      const { data: quotesData, error: quotesError } = quotesResult;
+      const { data: estimatesData, error: estimatesError } = estimatesResult;
+
       if (quotesError) {
         console.error('Error fetching quotes:', quotesError);
         throw new Error(`Failed to fetch quotes: ${quotesError.message}`);
       }
-
-      // Fetch estimates with related data
-      const { data: estimatesData, error: estimatesError } = await supabase
-        .from('estimates')
-        .select(`
-          *,
-          projects(project_number, project_name, client_name),
-          estimate_line_items(*)
-        `);
 
       if (estimatesError) {
         console.error('Error fetching estimates:', estimatesError);

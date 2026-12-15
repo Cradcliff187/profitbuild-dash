@@ -131,11 +131,14 @@ export const ProjectDetailView = () => {
   // loaded yet; the AppBreadcrumbs component renders null for <2 items.
   const breadcrumbItems = useProjectBreadcrumbs(project, estimates, quotes, isMobile);
 
+  // The project switcher exists only in the desktop layout. The phone layout
+  // returns before it, so loading every project for it there was pure waste
+  // (a couple of hundred rows on each project page).
   useEffect(() => {
-    if (projectId) {
+    if (projectId && !isMobile) {
       loadProjectOptions();
     }
-  }, [projectId]);
+  }, [projectId, isMobile]);
 
   // Sandbox-toggle gate. When the Settings → Developer toggle is OFF and the
   // user navigates to the SYS-TEST project (via direct URL, browser history,

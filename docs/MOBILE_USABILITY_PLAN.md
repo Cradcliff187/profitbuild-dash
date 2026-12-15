@@ -19,7 +19,8 @@ it is the hand-off for whoever picks the work up next.
 | 4 | Sweep: screens that blank or lose typed input when they reload (B2–B22) | **Open, not merged** — branch `claude/mobile-no-blank-reloads`, stacked on PR 3 |
 | 5 | Sweep: touch and scroll (S1–S16) | **Open, not merged** — branch `claude/mobile-touch-scroll`, stacked on PR 4 |
 | 6 | Sweep: taps — buttons that fire twice, card taps that do nothing, typed text lost on a failed save (T1, T2, T4–T7, T10–T12, T15, B1, B11) | **Open, not merged** — branch `claude/mobile-taps`, stacked on PR 5 |
-| 7+ | Rest of the sweep: wasted loading (W-rows) | Not started — see "The sweep" |
+| 7 | Sweep: wasted loading (W4–W9, W12, W14, W16, W17, W19) | **Open, not merged** — branch `claude/mobile-less-loading`, stacked on PR 6 |
+| — | What is left | Nothing in progress. The open W-rows (W2, W3, W10, W11, W13, W18, W20) and decisions D1–D14 are listed below |
 
 **Merge hold:** after PR 1 merges, nothing else merges until Chris confirms PR 1
 is good on his iPhone. Later PRs can be opened and tested, not merged.
@@ -268,24 +269,24 @@ Request counts are from reading the code, not a network trace.
 |---|---|---|---|---|
 | W1 | `utils/companyBranding.ts` + AppLayout, AppSidebar, `branded-loader`, Auth | Finding 7: no cache; 8–9 requests per load, again on every loader and every resume | fix | **fixed in PR 3** (8 → 1 requests) |
 | W2 | `AppLayout.tsx` must-change-password check | `profiles` re-read on every navigation | decide (D2 — session-adjacent) | open |
-| W3 | `hooks/useProjectData.tsx` | Field job hub loads every estimate version with all lines, all quotes, all expenses, change orders and a whole-company financials RPC that a field worker never sees. The RPC also runs after the rest instead of alongside | fix the ordering; decide (D6) skipping the admin data for field-only users | open |
-| W4 | `schedule/hooks/useScheduleTasks.ts` | Three one-after-another requests (`useProgressTracking`) whose result no field screen reads, and they hold the loader. Estimate lines fetched three times per hub load. Reload handler registered on both `visibilitychange` and `focus`, so every resume reloads twice | fix | open |
-| W5 | `notes/NoteComposer.tsx` → `useProjectNotes` | The closed composer on every mobile project page downloads the whole notes timeline | fix | open |
-| W6 | `ProjectDetailView.tsx` project switcher | ~205 projects loaded on mobile for a desktop-only popover | fix | open |
-| W7 | `schedule/MobileScheduleView.tsx` badges | Counts by downloading id lists | fix (head counts) | open |
-| W8 | `time-tracker/ReceiptsList.tsx` | `select('*')` on up to 1,000 receipts (includes the scan result blob), no stale time, refetched on every mount and focus | fix | open |
+| W3 | `hooks/useProjectData.tsx` | Field job hub loads every estimate version with all lines, all quotes, all expenses, change orders and a whole-company financials RPC that a field worker never sees. The RPC also runs after the rest instead of alongside | fix the ordering; decide (D6) skipping the admin data for field-only users | open — not touched. Skipping the office-only data for field workers is decision D6; the ordering change sits in the same function and is best done with it |
+| W4 | `schedule/hooks/useScheduleTasks.ts` | Three one-after-another requests (`useProgressTracking`) whose result no field screen reads, and they hold the loader. Estimate lines fetched three times per hub load. Reload handler registered on both `visibilitychange` and `focus`, so every resume reloads twice | fix | **fixed in PR 7** — the three progress requests are gone from the field hub (nothing there read them) and a resume reloads the task list once, not twice. Harness: cost lookup 1 → 0, reloads on resume 2 → 1 |
+| W5 | `notes/NoteComposer.tsx` → `useProjectNotes` | The closed composer on every mobile project page downloads the whole notes timeline | fix | **fixed in PR 7** — the composer no longer loads the timeline (`useProjectNotes(id, { loadNotes: false })`). Harness: 3 note downloads → 0 on the job hub |
+| W6 | `ProjectDetailView.tsx` project switcher | ~205 projects loaded on mobile for a desktop-only popover | fix | **fixed in PR 7** — the list loads only in the desktop layout. Harness: 1 → 0 on a phone; desktop still shows 60 options |
+| W7 | `schedule/MobileScheduleView.tsx` badges | Counts by downloading id lists | fix (head counts) | **fixed in PR 7** — four id-list downloads became four counts. Badges show the same numbers (7 notes, 4 photos in the harness) |
+| W8 | `time-tracker/ReceiptsList.tsx` | `select('*')` on up to 1,000 receipts (includes the scan result blob), no stale time, refetched on every mount and focus | fix | **partly fixed in PR 7** — named columns only (no scan blob). The stale time was left alone: not every screen that adds a receipt refreshes this list, so a stale time could hide a new receipt for a minute |
 | W8b | Receipt and media thumbnails | Full-size originals used as 40px thumbnails; `BidMediaGallery` images are not lazy | lazy: fix. Smaller files: decide (D7) | open |
-| W9 | `utils/ownTimeEntries.ts` `fetchMyPayeeIds` | Looked up again, in series, inside 5 time queries (4 identical requests on the Time tab) | fix | open |
+| W9 | `utils/ownTimeEntries.ts` `fetchMyPayeeIds` | Looked up again, in series, inside 5 time queries (4 identical requests on the Time tab) | fix | **fixed in PR 7** — remembered for one minute, shared between simultaneous callers, never remembers a failure. Harness: 3 lookups → 1 on the Time tab. 5 unit tests |
 | W10 | `time-tracker/MobileTimeTracker.tsx` | Effect keyed on the whole `user` object reloads on every resume **and swaps the screen for a loader, which unmounts an open entry sheet** (half-typed entry lost on app switch). A 1-second timer re-renders the whole screen for a clock that shows minutes. 500 projects loaded before first paint for one button | fix | reload-on-resume and loader **fixed in PR 4** (B2); the 1-second timer and the 500-project preload are still open |
 | W11 | `useTrainingAssignments`, `EditReceiptDialog`, `useReportTemplates` | `auth.getUser()` on mount/open (Gotcha #63) | fix | open |
-| W12 | `pages/Quotes.tsx` | All quotes then all estimates with every line, one after the other; the realtime listener reloads both behind a full-screen loader on any quote change by anyone | fix (parallel, silent refresh) | open |
+| W12 | `pages/Quotes.tsx` | All quotes then all estimates with every line, one after the other; the realtime listener reloads both behind a full-screen loader on any quote change by anyone | fix (parallel, silent refresh) | **partly fixed in PR 7** — the two downloads run together instead of one after the other. The loader on reload was fixed in PR 4. The realtime listener is untouched (same family as D1) |
 | W13 | `pages/Estimates.tsx` | Three serial requests; line items fetched with every estimate id in the URL and no paging, so it stops at 1,000 rows (list totals could be short) | fix | to verify |
-| W14 | `pages/Expenses.tsx` | Downloads every estimate with lines for a prop `ExpenseImportModal` never reads, again after every approve/delete/allocate. Invoices data loads on every tab | fix | open |
+| W14 | `pages/Expenses.tsx` | Downloads every estimate with lines for a prop `ExpenseImportModal` never reads, again after every approve/delete/allocate. Invoices data loads on every tab | fix | **fixed in PR 7** — the estimates download is gone, and with it the full-screen loader that waited for it (the page now shows straight away). Harness: 1 → 0. Invoices still load on every tab (left as is) |
 | W15 | `pages/Projects.tsx` | Finding 7: all quotes downloaded and never read | fix | **fixed in PR 3** |
-| W16 | `hooks/useTimeEntries.ts`, `pages/TimeEntries.tsx` | Statistics download nobody reads, after every list fetch. A 500ms timer re-renders the Receipts tab twice a second | fix | open |
-| W17 | `pages/Dashboard.tsx` | All projects loaded for a number that is never shown; one request per work order in a loop; Refresh blanks the page | fix | open |
+| W16 | `hooks/useTimeEntries.ts`, `pages/TimeEntries.tsx` | Statistics download nobody reads, after every list fetch. A 500ms timer re-renders the Receipts tab twice a second | fix | **fixed in PR 7** — the statistics download is removed (1 → 0 in the harness); the Receipts tab no longer re-renders twice a second (the timer still polls, but only changes state when the data changed) |
+| W17 | `pages/Dashboard.tsx` | All projects loaded for a number that is never shown; one request per work order in a loop; Refresh blanks the page | fix | **partly fixed in PR 7** — the all-projects load is gone (1 → 0); Refresh was fixed in PR 4. The one-request-per-work-order loop is unchanged |
 | W18 | `pages/WorkOrders.tsx` | Every expense row of every work order embedded to show a total; a fallback that repeats the same query | fix the dead fallback | open |
-| W19 | `hooks/useBidMedia.ts` | The lead-media realtime channel is torn down and re-joined on every render (new query-key array each render in the effect deps). Fix stabilises an existing subscription; it adds none | fix | open |
+| W19 | `hooks/useBidMedia.ts` | The lead-media realtime channel is torn down and re-joined on every render (new query-key array each render in the effect deps). Fix stabilises an existing subscription; it adds none | fix | **fixed in PR 7** — the key is memoised, so the existing channel is joined once per lead page instead of on every render. No new subscription. Read and type-checked; the lead page renders in the harness, the channel itself is not observable there |
 | W20 | Feature flags (2 requests per flag), `useUnreadMentions` (`*`, no stale time), `WorkerPicker` | Small repeats | fix where trivial | open |
 
 Root cause behind several: `user` from `useAuth()` is a new object on every
@@ -459,6 +460,17 @@ Nothing here has been run on a real iPhone or Android phone.
 5. Take a photo or video in a project and tap Upload twice fast: one photo in
    Media, not two. (This one could not be tested without a camera.)
 6. The small ⋮ on a note and on a list card should be easier to hit.
+
+**PR 7 (less loading):**
+
+Nothing here should look different. These are things to notice, not steps:
+
+1. A job page (the hub with Schedule / Photos / Drawings / Notes) should open a
+   little faster on a weak signal, and the four count badges should be right.
+2. Expenses & Invoices should open without the full-screen "Loading expenses…".
+3. The Time tab should fill in a little faster.
+4. Leave a job page open, switch to another app and come back: the task list
+   should not flicker twice.
 
 **Things only a real phone can show:**
 
