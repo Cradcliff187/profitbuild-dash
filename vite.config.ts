@@ -32,12 +32,11 @@ const getVersion = () => {
 
 const appVersion = getVersion();
 
-// Emits dist/version.json at build time. The Settings "Check for Updates"
-// button fetches this with cache: 'no-store' and compares to __APP_VERSION__
-// baked into the running JS — a string-compare on a no-cache fetch is
-// trustworthy in a way the SW byte-comparison heuristic isn't (especially on
-// iOS PWAs where the SW lifecycle is sticky). When versions differ the user
-// gets a Force Update path that nukes the SW + caches + hard reloads.
+// Emits dist/version.json at build time. src/utils/appUpdate.ts fetches this
+// with cache: 'no-store' and compares it to __APP_VERSION__ baked into the
+// running JS — a string-compare on a no-cache fetch is trustworthy in a way
+// the SW byte-comparison heuristic isn't (especially on iOS PWAs where the SW
+// lifecycle is sticky). What happens when they differ: CLAUDE.md Gotcha #99.
 const versionJsonPlugin = () => ({
   name: 'emit-version-json',
   apply: 'build' as const,
@@ -146,10 +145,11 @@ export default defineConfig(({ mode }) => ({
       workbox: {
         cleanupOutdatedCaches: true,
         // skipWaiting/clientsClaim are false so the new SW stays in 'waiting'
-        // until the user clicks "Reload Now" in the Update Available toast.
-        // That avoids surprise mid-session reloads that would drop in-progress
-        // form state. The SW listens for { type: 'SKIP_WAITING' } postMessage
-        // to activate on demand (workbox GenerateSW includes this handler).
+        // until src/utils/appUpdate.ts tells it to take over: by itself at a
+        // quiet moment, otherwise when the person taps Update. That avoids
+        // surprise mid-session reloads that would drop in-progress form state
+        // (CLAUDE.md Gotcha #99). The SW listens for { type: 'SKIP_WAITING' }
+        // postMessage to activate on demand (workbox GenerateSW includes it).
         clientsClaim: false,
         skipWaiting: false,
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,

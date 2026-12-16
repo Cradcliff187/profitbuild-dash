@@ -684,12 +684,26 @@ export const DESKTOP = {
  * (`signedIn: false` to start signed out and go through the sign-in form).
  * Returns { browser, context, page, calls, db, errors, close }.
  */
-export async function openApp({ role = 'admin', device = PHONE, db, dbOptions = {}, fake = {}, path = '/', signedIn = true } = {}) {
+export async function openApp({
+  role = 'admin',
+  device = PHONE,
+  db,
+  dbOptions = {},
+  fake = {},
+  path = '/',
+  signedIn = true,
+  // The three below are for the app-update check: a built copy of the app on
+  // another address, with its real service worker, and a hook that runs before
+  // the first page opens (to fake a route or the clock from the very start).
+  baseUrl = APP_URL,
+  serviceWorkers = 'block',
+  prepare,
+} = {}) {
   const { chromium } = loadPlaywright();
   const user = USERS[role];
   const database = db || fakeDb({ user, ...dbOptions });
   const browser = await chromium.launch();
-  const context = await browser.newContext({ ...device, serviceWorkers: 'block' });
+  const context = await browser.newContext({ ...device, serviceWorkers });
   const session = fakeSession(user);
   // `signedIn: false` starts at the sign-in page; the fake's token endpoint
   // then signs the form in as this user (any password).
@@ -706,13 +720,14 @@ export async function openApp({ role = 'admin', device = PHONE, db, dbOptions = 
     );
   }
   const calls = await installSupabaseFake(context, database, fake);
+  if (prepare) await prepare(context);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(`console: ${m.text()}`);
   });
-  await page.goto(`${APP_URL}${path}`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${baseUrl}${path}`, { waitUntil: 'domcontentloaded' });
   return { browser, context, page, calls, db: database, errors, close: () => browser.close() };
 }
 

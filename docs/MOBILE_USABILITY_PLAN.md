@@ -30,6 +30,7 @@ it is the hand-off for whoever picks the work up next.
 | 15 | Decision D16: Quotes, Time Entries and Receipts open no live connection | **Merged** (#249) — they refresh after your own action, on pull, and on return to the app |
 | 16 | Decision D7 (option 1): receipt photos and bottom-bar job photos stored at 1920px | **Merged** (#250) — new photos only |
 | 17 | Decisions D11 + D12 (chip) + D13 (left alone): PDFs open in the device's viewer on phones; the next-stop bar stays in view on phones | **Merged** (#251) |
+| 18 | App update flow (asked for separately on 2026-12-16; not part of the sweep) | **Merged** — one owner (`src/utils/appUpdate.ts`), one prompt, one Update button that always ends in a reload; the Settings card shows the same state; the app switches by itself when opened, reopened after two minutes away, or on the sign-in page, and never over work in progress. CLAUDE.md Gotcha #99 |
 | — | What is left | No code. On 2026-12-16 Chris left the last calls (D7, D11, D12, D13, D15, D16) to the session; each is recorded under "For Chris to decide". Still open by choice: D7 options 2 and 3 (old photos), the other sticky bars in D12, `viewport-fit` in D13. Everything under "Needs a real phone" is still to do |
 
 **Merged, not yet published or checked on a phone.** The plan was to hold PRs 2–7
@@ -181,9 +182,9 @@ remembering gone). All ten now use React Router:
 | `src/components/schedule/ProjectScheduleView.tsx` | "Create Estimate" |
 | `src/components/ExpenseImportModal.tsx` | "View Unassigned Project" |
 
-Left alone on purpose: `window.location.reload()` in `main.tsx` (new version),
-`Settings.tsx` (Force Update) and `ScheduleErrorBoundary.tsx` are deliberate
-reloads; `window.open(window.location.href, '_blank')` opens a second tab.
+Left alone on purpose: `window.location.reload()` for a new version (since
+Dec 16 2026 all in `src/utils/appUpdate.ts`, CLAUDE.md Gotcha #99) and in
+`ScheduleErrorBoundary.tsx` are deliberate reloads; `window.open(window.location.href, '_blank')` opens a second tab.
 
 **Lint rule**: `eslint-rules/in-app-navigation.js` blocks assigning
 `window.location` / `.href` and calling `.assign()` / `.replace()`. It is in
@@ -584,6 +585,20 @@ shows "Loading jobs…" for a moment the first time it opens.
 7. Quotes and Receipts: nothing should look different. A change made by
    someone else shows up when you pull down, or when you come back to the app.
 
+**App update flow (PR 18) — iPhone, from the home-screen icon, after a publish:**
+
+1. Close RCG Work completely (swipe it away), open it again. Settings → App Updates should show the new version with "You're on the latest version". No tap needed.
+2. With the app open on any list, publish. Switch to another app for three minutes, come back and do not touch the screen. Within a few seconds it reloads once and says "RCG Work is up to date".
+3. Same, but come back within twenty seconds, or with a time entry half filled in. It must NOT reload. On a plain screen one message appears, "A new version is ready", with an Update button; with a form open the message waits until the form is closed.
+4. Tap Update. The screen reloads within a few seconds and says "RCG Work is up to date".
+5. Settings → App Updates → Check for updates, right after a publish: the card itself says "A new version is ready" with an "Update now" button, and no second message floats over it.
+6. Sign out after a publish: the sign-in page switches to the new version by itself.
+
+Could not be tested from a cloud session: whether the installed iPhone app reports
+"came back to the app" the way Chromium does, and how fast the hand-over to the new
+version is on a phone. If step 2 does not switch by itself on the iPhone, step 4
+still works; say so and the automatic part can be looked at again.
+
 **Things only a real phone can show:**
 
 - iOS rubber-band: at the top, iOS also bounces the whole page while you pull.
@@ -620,6 +635,12 @@ shows "Loading jobs…" for a moment the first time it opens.
   database (quotes, estimates), the real sign-in service, a real camera (lead
   video capture), and a real phone. `rcgwork.com` is not reachable from here,
   so "is it published?" has to be answered by Chris.
+- The app update check (`scripts/mobile-harness/app-update.mjs`) has two parts.
+  Part 1 runs on the dev server. Part 2 needs two production builds: it makes
+  them itself with `--build`, or takes `UPDATE_BUILDS=<dirA>,<dirB>`. After a
+  service worker changes hands, Playwright stalls on any navigation while
+  requests are intercepted, so part 2 opens a new browser for each case. Never
+  run a page against the real backend to get round that: the fake stays on.
 - The dev server needs `npx vite --host 127.0.0.1` in containers without IPv6.
 - `npm run pre-deploy` is the CI gate; it does **not** run tests. Run
   `npx vitest run` yourself.

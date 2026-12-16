@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/sonner";
+import { AppUpdatePrompt } from "@/components/AppUpdatePrompt";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import ErrorBoundary from "@/components/ui/error-boundary";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -110,6 +111,7 @@ const App = () => (
         <Toaster />
         <OfflineIndicator />
         <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <AppUpdatePrompt />
           <ErrorBoundary>
             <div className="min-h-screen bg-background w-full overflow-x-hidden">
               <Routes>
