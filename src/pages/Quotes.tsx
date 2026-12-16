@@ -23,6 +23,7 @@ import {
 } from "@/utils/quoteFinancials";
 import { Estimate } from "@/types/estimate";
 import { supabase } from "@/integrations/supabase/client";
+import { createQuote, updateQuote } from "@/utils/quoteSave";
 import type { Contract } from "@/types/contract";
 import { toast } from "sonner";
 import { AppBreadcrumbs } from "@/components/layout/AppBreadcrumbs";
@@ -605,144 +606,11 @@ const Quotes = () => {
 
   const handleSaveQuote = async (quote: Quote) => {
     try {
+      // One shared save for the Quotes page and the project pages (utils/quoteSave).
       if (selectedQuote) {
-        // Update existing quote
-        // Extract sequence number from quote_number (e.g., "225-012-QTE-01-02" → 2)
-        const sequenceNumber = parseInt(quote.quoteNumber.split('-').pop() || '1', 10);
-        
-        const { error } = await supabase
-          .from('quotes')
-          .update({
-            project_id: quote.project_id,
-            estimate_id: quote.estimate_id,
-            payee_id: quote.payee_id,
-            quote_number: quote.quoteNumber,
-            sequence_number: sequenceNumber,
-            date_received: quote.dateReceived.toISOString().split('T')[0],
-            status: quote.status,
-            accepted_date: quote.accepted_date ? quote.accepted_date.toISOString() : null,
-            valid_until: quote.valid_until ? quote.valid_until.toISOString().split('T')[0] : null,
-            rejection_reason: quote.rejection_reason,
-            estimate_line_item_id: quote.estimate_line_item_id,
-            includes_materials: quote.includes_materials,
-            includes_labor: quote.includes_labor,
-            total_amount: quote.total,
-            notes: quote.notes,
-            attachment_url: quote.attachment_url,
-            discount_type: quote.discount_type ?? null,
-            discount_value: quote.discount_value ?? 0,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', quote.id);
-
-        if (error) throw error;
-        
-        // Update line items - delete existing and insert new ones
-        await supabase.from('quote_line_items').delete().eq('quote_id', quote.id);
-        
-        if (quote.lineItems.length > 0) {
-          const { error: lineItemsError } = await supabase
-            .from('quote_line_items')
-            .insert(quote.lineItems.map(item => ({
-              quote_id: quote.id,
-              estimate_line_item_id: item.estimateLineItemId,
-              change_order_line_item_id: item.changeOrderLineItemId || null,
-              category: item.category,
-              description: item.description,
-              quantity: item.quantity,
-              rate: item.pricePerUnit,
-              cost_per_unit: item.costPerUnit || 0,
-              markup_percent: item.markupPercent,
-              markup_amount: item.markupAmount,
-              sort_order: 0
-            })));
-
-          if (lineItemsError) throw lineItemsError;
-        }
+        await updateQuote(quote);
       } else {
-        // Create new quote with retry logic for duplicate quote numbers
-        let quoteData;
-        let quoteError;
-        let retryAttempt = 0;
-        const maxRetries = 1;
-        
-        while (retryAttempt <= maxRetries) {
-          // Extract sequence number from quote_number (e.g., "225-012-QTE-01-02" → 2)
-          const sequenceNumber = parseInt(quote.quoteNumber.split('-').pop() || '1', 10);
-          
-          const insertResult = await supabase
-            .from('quotes')
-            .insert({
-              project_id: quote.project_id,
-              estimate_id: quote.estimate_id,
-              payee_id: quote.payee_id,
-              quote_number: quote.quoteNumber,
-              sequence_number: sequenceNumber,
-              date_received: quote.dateReceived.toISOString().split('T')[0],
-              status: quote.status,
-              accepted_date: quote.accepted_date ? quote.accepted_date.toISOString() : null,
-              valid_until: quote.valid_until ? quote.valid_until.toISOString().split('T')[0] : null,
-              rejection_reason: quote.rejection_reason,
-              estimate_line_item_id: quote.estimate_line_item_id,
-              includes_materials: quote.includes_materials,
-              includes_labor: quote.includes_labor,
-              total_amount: quote.total,
-              notes: quote.notes,
-              attachment_url: quote.attachment_url,
-              discount_type: quote.discount_type ?? null,
-              discount_value: quote.discount_value ?? 0
-            })
-            .select()
-            .single();
-          
-          quoteData = insertResult.data;
-          quoteError = insertResult.error;
-          
-          // Check if it's a duplicate key error (PostgreSQL code 23505)
-          if (quoteError && quoteError.code === '23505' && retryAttempt < maxRetries) {
-            // Regenerate quote number and retry
-            const { data: newQuoteNumber, error: rpcError } = await supabase
-              .rpc('generate_quote_number', {
-                project_number_param: quote.project_number || '',
-                project_id_param: quote.project_id,
-                estimate_id_param: quote.estimate_id
-              });
-            
-            if (rpcError || !newQuoteNumber) {
-              toast.error("Failed to generate new quote number");
-              throw quoteError;
-            }
-            
-            quote.quoteNumber = newQuoteNumber;
-            retryAttempt++;
-            continue;
-          }
-          
-          break;
-        }
-
-        if (quoteError) throw quoteError;
-
-        // Insert line items
-        if (quote.lineItems.length > 0) {
-          const { error: lineItemsError } = await supabase
-            .from('quote_line_items')
-            .insert(quote.lineItems.map(item => ({
-              quote_id: quoteData.id,
-              estimate_line_item_id: item.estimateLineItemId,
-              change_order_line_item_id: item.changeOrderLineItemId || null,
-              category: item.category,
-              description: item.description,
-              quantity: item.quantity,
-              rate: item.pricePerUnit,
-              cost_per_unit: item.costPerUnit || 0,
-              markup_percent: item.markupPercent,
-              markup_amount: item.markupAmount,
-              sort_order: 0
-            })));
-
-          if (lineItemsError) throw lineItemsError;
-        }
+        await createQuote(quote);
       }
 
       await fetchData(); // Refresh the data
