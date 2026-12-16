@@ -1,3 +1,4 @@
+import { useBusyKeys } from "@/hooks/useBusyAction";
 import { refreshProjectDependentData } from "@/lib/queryClient";
 import React, { useState } from "react";
 import { Edit, Eye, Trash2, MoreHorizontal, FileText, Plus, CheckCircle } from "lucide-react";
@@ -248,7 +249,11 @@ export const WorkOrdersTableView = ({
     }
   };
 
-  const handleMarkComplete = async (workOrder: WorkOrderWithDetails) => {
+  // One tap, one action (Gotcha #89), per row.
+  const rowBusy = useBusyKeys();
+  const handleMarkComplete = (workOrder: WorkOrderWithDetails) =>
+    rowBusy.run(workOrder.id, () => markCompleteOnce(workOrder));
+  const markCompleteOnce = async (workOrder: WorkOrderWithDetails) => {
     try {
       const { error } = await supabase
         .from('projects')

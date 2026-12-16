@@ -1,3 +1,4 @@
+import { useBusyAction } from "@/hooks/useBusyAction";
 import { useState, useMemo, useImperativeHandle, forwardRef, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -205,7 +206,8 @@ export const PayeesList = forwardRef<PayeesListRef, PayeesListProps>(({ showForm
     });
   }, [payees, searchTerm, selectedType, servicesFilter]);
 
-  const handleDelete = async (payeeId: string) => {
+  const [handleDelete] = useBusyAction(async (payeeId: string) => handleDeleteOnce(payeeId));
+  const handleDeleteOnce = async (payeeId: string) => {
     try {
       const { error } = await supabase
         .from("payees")
@@ -223,7 +225,8 @@ export const PayeesList = forwardRef<PayeesListRef, PayeesListProps>(({ showForm
     }
   };
 
-  const handleBulkDelete = async (payeeIds: string[]) => {
+  const [handleBulkDelete] = useBusyAction(async (payeeIds: string[]) => handleBulkDeleteOnce(payeeIds));
+  const handleBulkDeleteOnce = async (payeeIds: string[]) => {
     try {
       const { error } = await supabase
         .from("payees")
@@ -241,7 +244,8 @@ export const PayeesList = forwardRef<PayeesListRef, PayeesListProps>(({ showForm
     }
   };
 
-  const handleBulkUpdateType = async (payeeIds: string[], payeeType: PayeeType) => {
+  const [handleBulkUpdateType] = useBusyAction(async (payeeIds: string[], payeeType: PayeeType) => handleBulkUpdateTypeOnce(payeeIds, payeeType));
+  const handleBulkUpdateTypeOnce = async (payeeIds: string[], payeeType: PayeeType) => {
     try {
       const { error } = await supabase
         .from("payees")

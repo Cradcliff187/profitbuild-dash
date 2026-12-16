@@ -197,6 +197,8 @@ export function BidMediaGallery({ bidId }: BidMediaGalleryProps) {
                   <img
                     src={media.thumbnail_url || media.file_url}
                     alt={media.caption || media.file_name}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
                 ) : (
@@ -255,6 +257,8 @@ export function BidMediaGallery({ bidId }: BidMediaGalleryProps) {
                     <img
                       src={media.thumbnail_url || media.file_url}
                       alt={media.caption || media.file_name}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover cursor-pointer"
                       onClick={() => handleMediaClick(media)}
                     />

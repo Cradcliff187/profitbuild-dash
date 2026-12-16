@@ -12,7 +12,7 @@ import { BrandedLoader } from '@/components/ui/branded-loader';
 import { TimesheetWeek } from '@/components/timesheet/TimesheetWeek';
 import { toEditTimeEntry } from '@/components/timesheet/timesheetModel';
 import { invalidateFieldTimeQueries } from '@/components/field-time/fieldTimeData';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { EditTimeEntryDialog } from './EditTimeEntryDialog';
 import { CreateTimeEntryDialog } from './CreateTimeEntryDialog';
 import { BulkActionsBar } from './BulkActionsBar';
@@ -33,6 +33,9 @@ interface Project {
   address?: string;
   category?: string;
 }
+
+/** One empty list for "not loaded yet", so the prop keeps its identity. */
+const NO_PROJECTS: Project[] = [];
 
 interface TeamMember {
   id: string;
@@ -84,7 +87,6 @@ export const MobileTimeTracker: React.FC = () => {
   const { isOnline } = useOnlineStatus();
   const [currentTime, setCurrentTime] = useState(new Date());
   const [todayEntries, setTodayEntries] = useState<TimeEntry[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
   const [view, setView] = useState<'entries' | 'receipts'>('entries');
   const [entriesDateRange, setEntriesDateRange] = useState<'today' | 'week'>('today');
   const [editingEntry, setEditingEntry] = useState<any>(null);
@@ -121,7 +123,7 @@ export const MobileTimeTracker: React.FC = () => {
     // Note: status filtering for receipts is handled by ReceiptsList component
   }, [searchParams]);
 
-  // Load projects (for the Job FAB) and today's entries on mount
+  // Load today's entries on mount
   // Keyed on the user's id, not the user object: the auth context hands out a
   // NEW user object every time the app comes back to the front (phone unlock,
   // switching back from another app, returning from the camera). Keyed on the
@@ -130,29 +132,33 @@ export const MobileTimeTracker: React.FC = () => {
   const userId = user?.id;
   useEffect(() => {
     if (userId) {
-      loadInitialData();
       loadTodayEntries();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
-  // Update current time every second (status row clock)
+  // The status row shows the date and hour:minute. A one-second tick
+  // re-rendered this whole screen sixty times a minute for a clock that
+  // changes once; every fifteen seconds is within a quarter minute of true.
   useEffect(() => {
-    const interval = setInterval(() => setCurrentTime(new Date()), 1000);
+    const interval = setInterval(() => setCurrentTime(new Date()), 15_000);
     return () => clearInterval(interval);
   }, []);
 
-  const loadInitialData = async () => {
-    // `dataLoading` starts true and is never set back to true: a reload must not
-    // swap the screen for the loader, which unmounts the timesheet, the receipts
-    // list and any open entry sheet (Gotcha #84).
-    try {
-      // Load active projects (exclude system projects).
-      // `.range(0, 499)` raises the cap from the previous hard-coded `.limit(20)` which
-      // silently dropped projects past position 20 once the count of active construction
-      // projects exceeded that (first surfaced Apr 16, 2026 — project 225-110 fell off
-      // the end of the alphabetical list). 500 is well beyond current scale (~24 active)
-      // and still within a reasonable mobile list size without pagination.
+  // Projects are only needed by the "Open a job" picker, so they load the
+  // first time it opens — not before the screen can paint (Gotcha #82: a
+  // project picker is a query, so a status change elsewhere refreshes it).
+  const [jobPickerUsed, setJobPickerUsed] = useState(false);
+  const { data: projects = NO_PROJECTS, isLoading: projectsLoading } = useQuery({
+    queryKey: ['time-tracker-job-picker-projects'],
+    enabled: jobPickerUsed,
+    staleTime: 60_000,
+    // No automatic retries: the error toast below would repeat for each one.
+    // Opening the picker again asks again.
+    retry: false,
+    queryFn: async (): Promise<Project[]> => {
+      // Active projects (system projects excluded). `.range(0, 499)`: a hard
+      // `.limit(20)` here once dropped projects past position 20.
       const { data: projectsData, error: projectsError } = await supabase
         .from('projects')
         .select('id, project_number, project_name, client_name, address, category')
@@ -161,23 +167,14 @@ export const MobileTimeTracker: React.FC = () => {
         .order('project_number', { ascending: true })
         .range(0, 499);
 
-      if (projectsError) throw projectsError;
-
-      // Defense-in-depth: re-apply the visibility predicate client-side so a
-      // stale cached row can't slip through if the toggle flipped between fetch
-      // and render.
-      const cleanedProjects = (projectsData || []).filter(p =>
-        isProjectVisibleByCategory(p)
-      );
-      setProjects(cleanedProjects);
-
-    } catch (error) {
-      console.error('Error loading data:', error);
-      toast.error('Error Loading Data', { description: 'Failed to load projects' });
-    } finally {
-      setDataLoading(false);
-    }
-  };
+      if (projectsError) {
+        toast.error('Error Loading Data', { description: 'Failed to load projects' });
+        throw projectsError;
+      }
+      // Defense-in-depth: re-apply the visibility predicate client-side.
+      return ((projectsData || []) as Project[]).filter((p) => isProjectVisibleByCategory(p));
+    },
+  });
 
   // P0 (May 12, 2026): real-time subscription DISABLED.
   //
@@ -331,6 +328,11 @@ export const MobileTimeTracker: React.FC = () => {
       setTodayEntries(entries);
     } catch (error) {
       console.error('Error loading today entries:', error);
+    } finally {
+      // `dataLoading` starts true and is only ever cleared: the loader shows
+      // until the first load of what this screen displays, and a reload never
+      // swaps the screen for it (Gotcha #84).
+      setDataLoading(false);
     }
   };
 
@@ -640,7 +642,10 @@ export const MobileTimeTracker: React.FC = () => {
           that project's field hub (Rule 37) — NOT a schedule, despite the old
           label; the schedule is one row inside the hub. */}
       <button
-        onClick={() => setShowScheduleSelector(true)}
+        onClick={() => {
+          setJobPickerUsed(true);
+          setShowScheduleSelector(true);
+        }}
         className="fixed bottom-6 left-6 lg:left-[calc(12.5rem+1.5rem)] bg-gradient-to-br from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white w-14 h-14 rounded-full shadow-2xl flex items-center justify-center transition-all transform hover:scale-110 active:scale-95 z-50"
         aria-label="Open a job"
       >
@@ -662,6 +667,7 @@ export const MobileTimeTracker: React.FC = () => {
       <ProjectScheduleSelector
         open={showScheduleSelector}
         projects={projects}
+        loading={projectsLoading}
         onSelectProject={(projectId) => {
           // Navigate to canonical mobile schedule (Rule 18). The legacy
           // `/field-schedule/:projectId` URL still redirects, but field

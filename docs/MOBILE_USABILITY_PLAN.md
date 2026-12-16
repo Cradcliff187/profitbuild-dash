@@ -24,7 +24,8 @@ it is the hand-off for whoever picks the work up next.
 | 9 | Decisions D5 + D4: deletes ask first; lead capture says what really happened | **Merged** — an expense, a user's role and a quote's attached document each ask before deleting; a failed lead photo/video upload keeps the capture and says so |
 | 10 | Decisions D8 + D2: roles survive a failed lookup; fewer sign-in lookups | **Merged** — a role lookup that fails when the app comes back keeps the roles; one role read and one password-flag read per load (was 3 + 3) and none per page change; nothing is shown or loaded until the roles are known |
 | 11 | Decisions D6 + D1: field job screen loads no office data; Estimates has no live listener | **Merged** — a field-only user's job page fetches the project row and nothing else from the shared loader (was 12 requests: every estimate with its lines, quotes, expenses, splits, change orders, two counts, media, documents and a company-wide profit report); the Estimates page opens no live connection and reloads quietly when the app comes back after a minute |
-| 12 | Decisions D9 + D14: filters kept across tabs; Estimates View / Edit / New are real addresses | **In review** — on Expenses, Time Entries and the tabbed Time Tracker a tab keeps its search, filters and loaded rows after a look at another tab (a tab is built when first opened, then kept hidden); on Estimates, View / Edit / New each have an address, so the phone's Back gesture returns to the list at the same place |
+| 12 | Decisions D9 + D14: filters kept across tabs; Estimates View / Edit / New are real addresses | **Merged** — on Expenses, Time Entries and the tabbed Time Tracker a tab keeps its search, filters and loaded rows after a look at another tab (a tab is built when first opened, then kept hidden); on Estimates, View / Edit / New each have an address, so the phone's Back gesture returns to the list at the same place |
+| 13 | Small cleanups: W10, W11, W13, W18, W20, T14, W8b (lazy part) | **Merged** — tabbed Time Tracker: the job picker's project list loads when the picker opens and the clock ticks every 15s (was every second); My Training, Reports and the receipt edit dialog no longer make a "who am I" server call on open; Estimates loads in two side-by-side requests with the lines inside each estimate (was three in a row, lines cut off at 1,000); Work Orders' duplicate fallback query removed; a field worker's phone no longer asks for the Crew Dispatch flag; notifications and the worker list are shared answers; office buttons guarded against a double click; lead gallery images load lazily |
 | — | What is left | On 2026-12-16 Chris approved every decision except D11, D12, D13 (he will check those on his phone) — see "For Chris to decide" for the state of each |
 
 **Merged, not yet published or checked on a phone.** The plan was to hold PRs 2–7
@@ -267,7 +268,7 @@ button never re-renders from.
 | T11 | `notes/NoteComposer.tsx` | Clears the text and closes before the save is known to have worked; a failed save loses the typed or dictated note | fix (sheet stays open, "Sending…", until saved) | **fixed in PR 6** — the composer waits for the save; on failure the sheet stays open with the text. Harness (admin and field): "sheet closed, text gone" before, text kept after. Editing a note on the timeline waits the same way |
 | T12 | `TimeEntriesCardView`, `receipts/ReceiptsCardView` (+ action hooks) | Approve / Reject / bulk buttons show nothing until the network answers; double tap gives two toasts. Receipt actions also call `auth.getUser()` first | fix | **fixed in PR 6** for the row Approve / Reject buttons on both lists — one request per double tap (harness: 2 writes before, 1 after), button says "Approving...". Bulk buttons and the `auth.getUser()` in the receipt hooks are unchanged |
 | T13 | `schedule/FieldTaskCard.tsx` Mark Complete | No pending state (harmless duplicate) | fix | left as is — both taps write the same value (complete), so nothing visible happens |
-| T14 | `WorkOrderCard`, `WorkOrdersTableView`, `Projects.tsx` delete/bulk, `PdfPreviewModal` download, `ClientsList`, `PayeesList` toggles, `TaskEditPanel` Save, `ProjectEditForm` | No in-flight state; `ProjectEditForm` sets its flag after a network validation | fix the phone-visible ones | **partly fixed in PR 6**: the work-order card's Mark Complete and Delete run once. The desktop table, bulk actions, download and toggles are unchanged (office screens, low risk) |
+| T14 | `WorkOrderCard`, `WorkOrdersTableView`, `Projects.tsx` delete/bulk, `PdfPreviewModal` download, `ClientsList`, `PayeesList` toggles, `TaskEditPanel` Save, `ProjectEditForm` | No in-flight state; `ProjectEditForm` sets its flag after a network validation | fix the phone-visible ones | **partly fixed in PR 6**: the work-order card's Mark Complete and Delete run once. **Rest fixed in PR 13** (`useBusyAction` / `useBusyKeys`): the desktop work-order table's Mark Complete, Projects delete / bulk status / bulk delete, the PDF download, Clients delete, Payees delete / bulk delete / bulk type, and Update Project (its flag was set after a network check). Added by reading; a double click could not be made to double-fire in the harness, so there is no before number. `TaskEditPanel` Save was left: it is a plain function that hands the task to the schedule page and does no saving of its own |
 | T15 | `NoteCard` menu (16–20px) and Save/Cancel (24px), `mobile-list-card` ⋮ (32px), `NoteComposer` remove-attachment (24px) | Tap targets under 44px | fix by enlarging the hit area only, no visual change | **fixed in PR 6** — an invisible `::after` widens the tap area to about 44px on the note ⋮ and Save/Cancel, the card ⋮ and the remove-attachment ×. Nothing looks different. Class change only, not measured on a phone |
 
 Checked and already guarded: the time-entry sheets, receipt add/edit, Approve
@@ -289,19 +290,19 @@ Request counts are from reading the code, not a network trace.
 | W6 | `ProjectDetailView.tsx` project switcher | ~205 projects loaded on mobile for a desktop-only popover | fix | **fixed in PR 7** — the list loads only in the desktop layout. Harness: 1 → 0 on a phone; desktop still shows 60 options |
 | W7 | `schedule/MobileScheduleView.tsx` badges | Counts by downloading id lists | fix (head counts) | **fixed in PR 7** — four id-list downloads became four counts. Badges show the same numbers (7 notes, 4 photos in the harness) |
 | W8 | `time-tracker/ReceiptsList.tsx` | `select('*')` on up to 1,000 receipts (includes the scan result blob), no stale time, refetched on every mount and focus | fix | **partly fixed in PR 7** — named columns only (no scan blob). The stale time was left alone: not every screen that adds a receipt refreshes this list, so a stale time could hide a new receipt for a minute |
-| W8b | Receipt and media thumbnails | Full-size originals used as 40px thumbnails; `BidMediaGallery` images are not lazy | lazy: fix. Smaller files: decide (D7) | open |
+| W8b | Receipt and media thumbnails | Full-size originals used as 40px thumbnails; `BidMediaGallery` images are not lazy | lazy: fix. Smaller files: decide (D7) | lazy part **fixed in PR 13** (`loading="lazy"` + `decoding="async"` on both lead gallery layouts). Smaller files: see D7 for the options |
 | W9 | `utils/ownTimeEntries.ts` `fetchMyPayeeIds` | Looked up again, in series, inside 5 time queries (4 identical requests on the Time tab) | fix | **fixed in PR 7** — remembered for one minute, shared between simultaneous callers, never remembers a failure. Harness: 3 lookups → 1 on the Time tab. 5 unit tests |
-| W10 | `time-tracker/MobileTimeTracker.tsx` | Effect keyed on the whole `user` object reloads on every resume **and swaps the screen for a loader, which unmounts an open entry sheet** (half-typed entry lost on app switch). A 1-second timer re-renders the whole screen for a clock that shows minutes. 500 projects loaded before first paint for one button | fix | reload-on-resume and loader **fixed in PR 4** (B2); the 1-second timer and the 500-project preload are still open |
-| W11 | `useTrainingAssignments`, `EditReceiptDialog`, `useReportTemplates` | `auth.getUser()` on mount/open (Gotcha #63) | fix | open |
+| W10 | `time-tracker/MobileTimeTracker.tsx` | Effect keyed on the whole `user` object reloads on every resume **and swaps the screen for a loader, which unmounts an open entry sheet** (half-typed entry lost on app switch). A 1-second timer re-renders the whole screen for a clock that shows minutes. 500 projects loaded before first paint for one button | fix | reload-on-resume and loader **fixed in PR 4** (B2); the rest **fixed in PR 13**: the clock ticks every 15 seconds; the project list is a query that runs when "Open a job" is first tapped; the loader now waits on today's entries (what the screen shows), not on the project list |
+| W11 | `useTrainingAssignments`, `EditReceiptDialog`, `useReportTemplates` | `auth.getUser()` on mount/open (Gotcha #63) | fix | **fixed in PR 13** — all three read `useAuth()`. My Training also stopped flipping its loader back on when it reloads after Mark complete |
 | W12 | `pages/Quotes.tsx` | All quotes then all estimates with every line, one after the other; the realtime listener reloads both behind a full-screen loader on any quote change by anyone | fix (parallel, silent refresh) | **partly fixed in PR 7** — the two downloads run together instead of one after the other. The loader on reload was fixed in PR 4. The realtime listener is untouched (same family as D1) |
-| W13 | `pages/Estimates.tsx` | Three serial requests; line items fetched with every estimate id in the URL and no paging, so it stops at 1,000 rows (list totals could be short) | fix | to verify |
+| W13 | `pages/Estimates.tsx` | Three serial requests; line items fetched with every estimate id in the URL and no paging, so it stops at 1,000 rows (list totals could be short) | fix | **fixed in PR 13** — the lines are embedded in the estimates request (the 1,000 limit then applies per estimate, not to the whole list) and the quotes request runs alongside: 2 requests together instead of 3 in a row |
 | W14 | `pages/Expenses.tsx` | Downloads every estimate with lines for a prop `ExpenseImportModal` never reads, again after every approve/delete/allocate. Invoices data loads on every tab | fix | **fixed in PR 7** — the estimates download is gone, and with it the full-screen loader that waited for it (the page now shows straight away). Harness: 1 → 0. Invoices still load on every tab (left as is) |
 | W15 | `pages/Projects.tsx` | Finding 7: all quotes downloaded and never read | fix | **fixed in PR 3** |
 | W16 | `hooks/useTimeEntries.ts`, `pages/TimeEntries.tsx` | Statistics download nobody reads, after every list fetch. A 500ms timer re-renders the Receipts tab twice a second | fix | **fixed in PR 7** — the statistics download is removed (1 → 0 in the harness); the Receipts tab no longer re-renders twice a second (the timer still polls, but only changes state when the data changed) |
 | W17 | `pages/Dashboard.tsx` | All projects loaded for a number that is never shown; one request per work order in a loop; Refresh blanks the page | fix | **partly fixed in PR 7** — the all-projects load is gone (1 → 0); Refresh was fixed in PR 4. The one-request-per-work-order loop is unchanged |
-| W18 | `pages/WorkOrders.tsx` | Every expense row of every work order embedded to show a total; a fallback that repeats the same query | fix the dead fallback | open |
+| W18 | `pages/WorkOrders.tsx` | Every expense row of every work order embedded to show a total; a fallback that repeats the same query | fix the dead fallback | fallback **removed in PR 13**. The embedded expense rows are unchanged (a total would need a database view or function) |
 | W19 | `hooks/useBidMedia.ts` | The lead-media realtime channel is torn down and re-joined on every render (new query-key array each render in the effect deps). Fix stabilises an existing subscription; it adds none | fix | **fixed in PR 7** — the key is memoised, so the existing channel is joined once per lead page instead of on every render. No new subscription. Read and type-checked; the lead page renders in the harness, the channel itself is not observable there |
-| W20 | Feature flags (2 requests per flag), `useUnreadMentions` (`*`, no stale time), `WorkerPicker` | Small repeats | fix where trivial | open |
+| W20 | Feature flags (2 requests per flag), `useUnreadMentions` (`*`, no stale time), `WorkerPicker` | Small repeats | fix where trivial | **partly fixed in PR 13** — `useDbFeatureFlag(name, { ask })`: the sidebar no longer asks for the Crew Dispatch flag for someone who is not an admin or manager; notifications have a 30s stale time (one answer shared by the bell, sidebar, page and Today strip); the worker list is a shared query. Still 2 requests per flag: folding them into one needs a request shape that could not be tried against the real database from this session, and a mistake there turns every flag off |
 
 Root cause behind several: `user` from `useAuth()` is a new object on every
 auth event, including every return to the app, so effects keyed on `[user]`
@@ -400,7 +401,7 @@ line-item reports, timesheet grid, revenues list internals.
 | D4 | Lead photo/video capture says "uploaded" when the upload failed (T8) | **DONE in PR 9.** The upload hook now also reports which of three things happened (uploaded / queued offline / failed); the queue code itself is unchanged. A failed capture stays on screen with "did not upload"; offline says queued only. The phone's Attach bar no longer calls a queued file a failure. Left as is: the two desktop upload boxes and the Log-touch attach still call a queued file "failed" (offline at a desk is rare, and a touch cannot carry a file that has not uploaded). Original note: Yes, fix. The clean fix changes the lead upload hook, which also owns the offline photo queue, so it was left alone. |
 | D5 | Ask "are you sure?" before one-tap deletes: an expense, a quote attachment, a user's role (T9) | **DONE in PR 9** with the shared confirm dialog. Original note: Yes for all three. Revenues already ask. |
 | D6 | Stop loading estimates, quotes, expenses and company financials on the field worker's job screen (W3) | **DONE in PR 11.** Field-only users: 1 request from the shared loader instead of 12. Admin, manager and admin + field are unchanged (checked on phone and desktop). The only caller of the loader is `ProjectDetailView`; every field-only screen under it reads the project and nothing else from it. |
-| D7 | Make receipt and media thumbnails small files (W8b) | Yes, later. Either shrink photos before upload (the stored original gets smaller and loses its capture-time stamp unless handled) or use resized thumbnail links. |
+| D7 | Make receipt and media thumbnails small files (W8b) | **Needs your choice — see "D7: the choice" below.** Short version: recommended step 1 is to shrink receipt photos (and photos added from the bottom bar) before they are stored, the way the job and lead camera pages already do. |
 | D8 | Keep the last known roles when the role lookup fails on resume (B3) | **DONE in PR 10** (`RoleContext`): a failed re-check keeps the roles; the first lookup is tried three times; roles are re-checked when the app comes back (at most once a minute) and when the connection returns, so a role an admin removes still reaches an open app. Found and fixed on the way: on every page load there was a gap where the user was known but the roles were not, and the app painted a no-role version of itself — a field worker's phone started three office data requests before switching to the field screens. `AuthContext` was not changed. Residual: a cold start where the lookup fails all three times still opens with no roles until the next return to the app corrects it. Original note: Yes. Today one failed request after the phone wakes can drop a field worker onto admin screens until a full reload. It is role/session code, so it was left alone. A one-line alternative in the auth context (keep the same `user` object when the id has not changed) would fix B2, B3, B4 and W10 together. |
 | D9 | Keep filters when switching tabs inside a page — Expenses, Time Entries, old Time Tracker (B15) | **DONE in PR 12.** A tab is built the first time it is opened and then stays mounted, hidden, while another tab shows. Nothing loads for a tab never opened. One side effect to know about: the Receipts tab on Time Entries has its own live listener (`useReceiptsData`); once opened it now stays connected while you are on the Time Entries tab — see D16. |
 | D10 | New quote: ticking another line item resets costs already typed on other lines (B16) | **DONE in PR 8** (`utils/quoteLineSelection.ts`, unit-tested): a line that stays ticked keeps what was typed; a line unticked and ticked again starts from the estimate. Original note: Yes, fix — it can save wrong numbers. Left alone because it changes data-entry behaviour in a financial form. |
@@ -408,8 +409,26 @@ line-item reports, timesheet grid, revenues list internals.
 | D12 | Make "sticky" bars really stick on phones — next-stop chip, tab strips, day headers (S8) | Chip only: yes, small. All of them: that means making the inner page area the scroller on phones, a large change that touches everything in PRs 1 and 2 — not recommended now. |
 | D13 | Add `viewport-fit=cover` so iPhone safe areas are honoured (S15) | Check first: on your iPhone, do the bottom tab bar and the Note / Camera / Attach bar sit clear of the home-indicator line? If they crowd it, yes. It shifts every safe-area padding at once, so it needs a before/after look on a real phone. |
 | D15 | **New (found 2026-12-16).** On a phone a new quote cannot be made at all: the form shows "Items in this quote · 0 items" with nothing to tick, so Create Quote stays off. The desktop table has the checkboxes; the phone layout lists only lines that are already ticked | Decide. Smallest fix: on a phone, list every line with its checkbox while making or editing a quote (what desktop does). It changes how the phone form looks, so it was not done without asking. |
-| D16 | **New (found 2026-12-16).** The Receipts tab on Time Entries (`useReceiptsData`) holds a live (realtime) listener on the receipts table and reloads on any change, the same pattern D1 removed from Estimates. Since PR 12 keeps an opened tab mounted, the listener stays connected while you are on the Time Entries tab | Remove it, the same way as D1 (reload on pull, after your own action, and quietly on return to the app). Not done: it changes how the approval screen behaves, and only D1 was approved. |
+| D16 | **New (found 2026-12-16).** Four more whole-table live (realtime) listeners of the kind D1 removed from Estimates: the Quotes list (`pages/Quotes.tsx`, `quotes-changes`), the Time Entries page (two: the pending count and receipts, `pages/TimeEntries.tsx`) and the Receipts tab (`hooks/useReceiptsData.ts`). Each reloads its list whenever anyone changes any row. Since PR 12 keeps an opened tab mounted, the Receipts one stays connected while you are on the Time Entries tab. The other listeners in the app are tied to one project or one lead and were left alone | Remove these four the same way as D1 (reload on pull, after your own action, and quietly on return to the app). Not done: it changes how the approval screens behave (a new pending entry would no longer appear on its own), and only D1 was approved. |
 | D14 | Estimates: make View / Edit a real page address, so the phone's Back gesture returns to the list instead of leaving Estimates | **DONE in PR 12.** `/estimates/new`, `/estimates/:id`, `/estimates/:id/edit` (same page component, like Quotes). Back gesture and the form's own Close both return to the list at the same place with the search kept; reloading on an estimate's address shows that estimate; the old `?create=work_order` / `?projectId=` links land on the New address; an address for an estimate that does not exist shows the list. |
+
+### D7: the choice
+
+What is true today (read from the code, 2026-12-16):
+
+- **Receipts** are stored exactly as the phone took them (up to 15 MB each) in a private bucket, and the receipt lists use that same file for the 40px thumbnail. This is the heaviest case.
+- **Job photos** taken on the capture page and **lead photos** are already shrunk to 1920px (about 0.3–0.6 MB) before upload. Job photos added from the **bottom bar** (Camera / Attach) are not; they go up full size (the gallery averaged 2.9 MB a photo in July).
+- Every gallery uses the stored file as its thumbnail. There are no small copies for photos (videos have one).
+
+Three ways to fix it. They are not exclusive.
+
+| | What it does | Helps old photos? | Cost and risk |
+|---|---|---|---|
+| **1. Shrink before storing** (recommended first) | Receipts, and job photos from the bottom bar, are resized to 1920px before upload, as the capture pages already do | No, new ones only | Free. No database change. The full-resolution original is not kept (1920px is still easy to read for a receipt). For job photos the capture time is read from the photo before it is shrunk, as today |
+| **2. Resized links** | The server makes a small copy on request (Supabase image resizing; the media report already uses it) | Yes, every existing photo at once | Supabase bills $5 per 1,000 different photos resized in a month, after the first 100 (Pro plan; from their pricing page, 2026-12-16). Simple for job photos (public bucket). For receipts and lead photos (private buckets) each thumbnail needs its own signed link: either one extra request per thumbnail or a new database column to keep the link |
+| **3. Store a small copy** | The phone makes a ~400px copy at upload and stores both | No, unless a one-time job makes copies for old photos | Free to run. Receipts need a new database column; changes the upload code for receipts, job photos and leads (the lead path includes the offline photo queue) |
+
+Recommendation: do **1** now (it needs your OK because the original is no longer kept), then decide on **2 for job photos** after a month of seeing what option 1 did. Option 3 only if you want to keep full originals and have fast lists without a monthly fee.
 
 ---
 
@@ -432,7 +451,7 @@ Nothing here has been run on a real iPhone or Android phone.
 
 1. Projects: type something in search, change the sort to Number, scroll well down, open a job, then go Back (swipe from the left edge). Same place, same search, same sort.
 2. Same on Leads and Quotes (open a row, swipe Back).
-3. Estimates: scroll down, open an estimate from its ⋮ menu → View. It should open at the top. Tap Close: the list is where you left it.
+3. Estimates: scroll down, open an estimate from its ⋮ menu → View. It should open at the top. Tap Close: the list is where you left it. (Since PR 12 the swipe-Back gesture does the same — see the PR 12 list below.)
 4. Expenses & Invoices → All Expenses: search, scroll down, open the menu and go to another page, swipe Back.
 5. Open Projects from the menu again: it should start at the top with an empty search.
 6. Time tab: scroll down a little, tap a day in the week strip. The page should not jump to the top.
@@ -449,7 +468,7 @@ Nothing here has been run on a real iPhone or Android phone.
 2. Settings: start changing your phone number, lock the phone, unlock it. The number you typed should still be there.
 3. Expenses & Invoices → All Expenses: type in the search box. The rows should stay on screen while it searches, not flash "No expenses found".
 4. Quotes: change a quote's status from the list. The page should not flash "Loading quotes...".
-5. Open a quote from inside a project → Edit, type in Notes, switch apps for 30 seconds or more, come back. What you typed should still be there. (Do not rely on Save from this screen yet — see decision D3.)
+5. Open a quote from inside a project → Edit, type in Notes, switch apps for 30 seconds or more, come back. What you typed should still be there. (Save from this screen works since PR 8.)
 6. Dashboard: ⋮ → Refresh. The dashboard should stay on screen.
 
 **PR 5 — iPhone (after it is merged and published):**
@@ -488,6 +507,58 @@ Nothing here should look different. These are things to notice, not steps:
 4. Leave a job page open, switch to another app and come back: the task list
    should not flicker twice.
 
+**PR 8 (quotes save):**
+
+1. Inside a project, open a quote → Edit, change the notes or a cost, tap
+   Update Quote. Open it again: the change should be there. **Do this on the
+   SYS-TEST sandbox project first** — it was only tested against a fake
+   database.
+2. New quote on a computer: tick two line items, type a cost on one, tick a
+   third. The cost you typed should still be there.
+
+**PR 9 (deletes ask first; lead capture):**
+
+1. All Expenses: a row's ⋮ → Delete Expense. It should ask first. Cancel
+   leaves it alone.
+2. Role Management: the × on a role badge should ask first.
+3. A quote's attached document → Remove should ask first.
+4. Leads → open a lead → Camera, take a photo with airplane mode on. It should
+   say the photo is saved to send later, not "uploaded". (The lead **video**
+   page got the same change but could not be driven in the test.)
+
+**PR 10 (roles and sign-in):**
+
+1. Sign out and sign in as yourself and, if you can, as a field worker. Each
+   should land on the right home with no bounce back to the sign-in page.
+2. As a field worker: leave the app in the background for a few minutes in a
+   place with poor signal, then come back. The five bottom tabs should still
+   be there (before, a failed check could show the office screens).
+
+**PR 11 (field job screen; Estimates):**
+
+1. As a field worker, open a job. It should open faster on a weak signal and
+   look the same: job name, address, Schedule / Photos / Drawings / Materials
+   / Notes.
+2. As an admin, open the same job on the phone: the money summary and the
+   Manage rows should be there as before.
+3. Estimates: leave it open, switch apps for a few minutes, come back. The
+   list should refresh without flashing or losing your place.
+
+**PR 12 (tab filters; Estimates addresses):**
+
+1. Expenses & Invoices → All Expenses: type a search, tap Invoices, tap All
+   Expenses. The search should still be there.
+2. Time Entries → Receipts: tap Pending, go to Time Entries, come back. Pending
+   should still be on.
+3. Estimates: scroll down, open one, then **swipe Back from the left edge**.
+   You should be on the Estimates list at the same place (before, this left
+   Estimates). Same after Edit, and after the + button.
+
+**PR 13 (small cleanups):**
+
+Nothing should look different. The tabbed Time Tracker's "Open a job" list
+shows "Loading jobs…" for a moment the first time it opens.
+
 **Things only a real phone can show:**
 
 - iOS rubber-band: at the top, iOS also bounces the whole page while you pull.
@@ -510,6 +581,17 @@ Nothing here should look different. These are things to notice, not steps:
   branch already contains everything on main, so `git merge -s ours origin/main`
   is the right merge — check the tree is unchanged afterwards. If that diff is
   not empty, someone else changed main: do a real merge and resolve by hand.
+- PRs 8–13 (#241–#246) were done one at a time instead: work on a local
+  branch cut from the open PR's head, and when that PR merges, move only the
+  uncommitted work onto the new main (`git stash push -u`, `git checkout -B
+  <branch> origin/main`, `git stash pop`). Nothing to resolve.
+- A PR opened as a draft and marked ready in the same second can start two
+  check runs that cancel each other (#243 did). The `pre-deploy` check then
+  reads "cancelled", not "failed": re-run that one job once.
+- Could not be tested from a cloud session: any save against the real
+  database (quotes, estimates), the real sign-in service, a real camera (lead
+  video capture), and a real phone. `rcgwork.com` is not reachable from here,
+  so "is it published?" has to be answered by Chris.
 - The dev server needs `npx vite --host 127.0.0.1` in containers without IPv6.
 - `npm run pre-deploy` is the CI gate; it does **not** run tests. Run
   `npx vitest run` yourself.

@@ -15,6 +15,8 @@ interface Project {
 interface ProjectScheduleSelectorProps {
   open: boolean;
   projects: Project[];
+  /** The list is still being fetched (it loads when the picker first opens). */
+  loading?: boolean;
   onSelectProject: (projectId: string) => void;
   onClose: () => void;
 }
@@ -22,6 +24,7 @@ interface ProjectScheduleSelectorProps {
 export const ProjectScheduleSelector: React.FC<ProjectScheduleSelectorProps> = ({
   open,
   projects,
+  loading = false,
   onSelectProject,
   onClose,
 }) => {
@@ -113,7 +116,7 @@ export const ProjectScheduleSelector: React.FC<ProjectScheduleSelectorProps> = (
               <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
                 <Calendar className="w-12 h-12 text-muted-foreground/40 mb-3" />
                 <p className="text-sm text-muted-foreground">
-                  {searchQuery ? 'No projects found' : 'No active projects'}
+                  {loading ? 'Loading jobs…' : searchQuery ? 'No projects found' : 'No active projects'}
                 </p>
               </div>
             ) : (

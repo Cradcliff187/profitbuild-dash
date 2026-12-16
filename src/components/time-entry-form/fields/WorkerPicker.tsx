@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { User, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -21,6 +22,9 @@ export interface WorkerPickerProps {
   restrictToCurrentUser?: boolean;
 }
 
+/** One empty list for "not loaded yet", so effects keyed on it do not re-run. */
+const NO_WORKERS: WorkerOption[] = [];
+
 export function WorkerPicker({
   value,
   onChange,
@@ -29,29 +33,33 @@ export function WorkerPicker({
   restrictToCurrentUser = false,
 }: WorkerPickerProps) {
   const { user } = useAuth();
-  const [workers, setWorkers] = useState<WorkerOption[]>([]);
+  // Includes both internal employees (is_internal=true) and linked
+  // subcontractor labor providers (is_internal=false, payee_type='subcontractor',
+  // provides_labor=true). user_id IS NOT NULL excludes orphan/unlinked vendor
+  // rows. Mirrors the MobileTimeTracker self-clock filter so manual entry and
+  // self-clock surfaces show the same set of people. The
+  // enforce_time_entry_category_from_payee DB trigger rewrites category +
+  // amount per payee shape on insert, so the form's hardcoded
+  // category='labor_internal' is corrected at the DB layer for sub-as-labor.
+  //
+  // A query, not a fetch on every mount: the list was downloaded again each
+  // time a time-entry form opened. One answer is shared for a minute.
+  const { data: workers = NO_WORKERS } = useQuery({
+    queryKey: ['time-entry-workers'],
+    staleTime: 60 * 1000,
+    queryFn: async (): Promise<WorkerOption[]> => {
+      const { data, error } = await supabase
+        .from('payees')
+        .select('id, payee_name, user_id')
+        .eq('provides_labor', true)
+        .eq('is_active', true)
+        .not('user_id', 'is', null)
+        .order('payee_name');
+      if (error) throw error;
+      return (data || []) as WorkerOption[];
+    },
+  });
   const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    // Includes both internal employees (is_internal=true) and linked
-    // subcontractor labor providers (is_internal=false, payee_type='subcontractor',
-    // provides_labor=true). user_id IS NOT NULL excludes orphan/unlinked vendor
-    // rows. Mirrors the MobileTimeTracker self-clock filter so manual entry and
-    // self-clock surfaces show the same set of people. The
-    // enforce_time_entry_category_from_payee DB trigger rewrites category +
-    // amount per payee shape on insert, so the form's hardcoded
-    // category='labor_internal' is corrected at the DB layer for sub-as-labor.
-    supabase
-      .from('payees')
-      .select('id, payee_name, user_id')
-      .eq('provides_labor', true)
-      .eq('is_active', true)
-      .not('user_id', 'is', null)
-      .order('payee_name')
-      .then(({ data }) => {
-        if (data) setWorkers(data as WorkerOption[]);
-      });
-  }, []);
 
   useEffect(() => {
     if (!restrictToCurrentUser || value || workers.length === 0 || !user?.id) return;

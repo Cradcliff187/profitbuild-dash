@@ -26,6 +26,12 @@ export function useUnreadMentions() {
       return (data || []) as UserNotification[];
     },
     enabled: !!user?.id,
+    // The bell, the sidebar badge, the Notifications page and the Today strip
+    // all read this. Without a stale time each one that mounted asked again;
+    // with it they share one answer for half a minute. Marking as read
+    // updates the shared answer directly, and a return to the app (focus)
+    // still asks afresh once it is stale.
+    staleTime: 30 * 1000,
   });
 
   // P0 (May 2026): Real-time subscription DISABLED.
