@@ -676,26 +676,31 @@ export const DESKTOP = {
 };
 
 /**
- * Open the app signed in as a fake user with a fake database.
+ * Open the app signed in as a fake user with a fake database
+ * (`signedIn: false` to start signed out and go through the sign-in form).
  * Returns { browser, context, page, calls, db, errors, close }.
  */
-export async function openApp({ role = 'admin', device = PHONE, db, dbOptions = {}, fake = {}, path = '/' } = {}) {
+export async function openApp({ role = 'admin', device = PHONE, db, dbOptions = {}, fake = {}, path = '/', signedIn = true } = {}) {
   const { chromium } = loadPlaywright();
   const user = USERS[role];
   const database = db || fakeDb({ user, ...dbOptions });
   const browser = await chromium.launch();
   const context = await browser.newContext({ ...device, serviceWorkers: 'block' });
   const session = fakeSession(user);
-  await context.addInitScript(
-    ([key, value]) => {
-      try {
-        if (!window.localStorage.getItem(key)) window.localStorage.setItem(key, value);
-      } catch {
-        // storage unavailable
-      }
-    },
-    [STORAGE_KEY, JSON.stringify(session)],
-  );
+  // `signedIn: false` starts at the sign-in page; the fake's token endpoint
+  // then signs the form in as this user (any password).
+  if (signedIn) {
+    await context.addInitScript(
+      ([key, value]) => {
+        try {
+          if (!window.localStorage.getItem(key)) window.localStorage.setItem(key, value);
+        } catch {
+          // storage unavailable
+        }
+      },
+      [STORAGE_KEY, JSON.stringify(session)],
+    );
+  }
   const calls = await installSupabaseFake(context, database, fake);
   const page = await context.newPage();
   const errors = [];

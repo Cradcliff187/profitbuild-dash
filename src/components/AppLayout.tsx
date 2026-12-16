@@ -10,6 +10,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useRoles } from '@/contexts/RoleContext';
 import { BrandedLoader } from '@/components/ui/branded-loader';
 import { supabase } from '@/integrations/supabase/client';
+import { needsCheck, type RecentCheck } from '@/utils/recentCheck';
 import { useScrollToTopOnNavigate } from '@/hooks/useScrollToTopOnNavigate';
 import { getCompanyBranding } from '@/utils/companyBranding';
 import { useActivityTracker } from '@/hooks/useActivityTracker';
@@ -161,24 +162,39 @@ export default function AppLayout() {
     return () => clearTimeout(timer);
   }, [user, authLoading, navigate]);
 
-  // Check if user must change password
+  // Check if user must change password.
+  // Keyed on the user's id (the `user` object is new on every resume — Gotcha
+  // #87) and remembered for a minute once it comes back clear, so it is one
+  // request per load instead of three, and none on each page change. A "must
+  // change" answer and a failed request are never remembered.
+  const userId = user?.id;
+  const passwordCheckRef = useRef<RecentCheck | null>(null);
+  const passwordCheckInFlightRef = useRef<string | null>(null);
   useEffect(() => {
-    const checkPasswordChange = async () => {
-      if (!authLoading && user && location.pathname !== '/change-password') {
-        const { data: profile } = await supabase
+    if (authLoading || !userId || location.pathname === '/change-password') return;
+    if (!needsCheck(passwordCheckRef.current, userId, Date.now())) return;
+    if (passwordCheckInFlightRef.current === userId) return;
+    passwordCheckInFlightRef.current = userId;
+
+    (async () => {
+      try {
+        const { data: profile, error } = await supabase
           .from('profiles')
           .select('must_change_password')
-          .eq('id', user.id)
+          .eq('id', userId)
           .single();
 
+        if (error) return;
         if (profile?.must_change_password) {
           navigate('/change-password', { replace: true });
+          return;
         }
+        passwordCheckRef.current = { userId, at: Date.now() };
+      } finally {
+        passwordCheckInFlightRef.current = null;
       }
-    };
-
-    checkPasswordChange();
-  }, [user, authLoading, location.pathname, navigate]);
+    })();
+  }, [userId, authLoading, location.pathname, navigate]);
 
   // Field-worker route allowlist (F2 May 2026).
   //
