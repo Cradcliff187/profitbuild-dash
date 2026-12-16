@@ -21,7 +21,7 @@ export const noteRuleProjectKey = (projectId: string) =>
 async function fetchNoteRuleProject(projectId: string): Promise<NoteRuleProject | null> {
   const { data, error } = await supabase
     .from('projects')
-    .select('project_number, project_name, project_type')
+    .select('project_number, project_name, project_type, category')
     .eq('id', projectId)
     .maybeSingle();
   if (error) throw error;

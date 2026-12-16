@@ -266,7 +266,7 @@ Compare to: `ls supabase/migrations/*.sql | wc -l`
 | `field_worker_v2` | ✅ **ON globally** (Oct 27 2026, decided by Chris) | Field-worker experience v2 (Rule 35): five-tab IA, Today project-first hero (Next Stop → "Your last site" fallback), NextStopChip, FieldTimeLanding, no visible timer. Validated end-to-end 2026-07-15 (docs/testing/FIELD_WORKER_V2_VALIDATION_RUNS.md) |
 
 | `receipt_scan` | ✅ **ON globally** (Oct 27 2026, decided by Chris) | AI pre-fill of amount / vendor / date on Add Receipt (Rule 41). Pre-fill only, never gates Save. |
-| `time_entry_note_required` | ❌ **OFF** (row created Dec 16 2026; Chris turns it on after Publish) | A note is required on a time entry for any work order and for job 225-165 (Rule 50). Asked in a pop-up when left blank. |
+| `time_entry_note_required` | ✅ **ON globally** (turned on by Chris, Dec 16 2026) | A note is required on a time entry for any work order and for job 225-065 (Rule 50). Never for sick, vacation or holiday time. Asked in a pop-up when left blank. |
 
 *(Two more DB rows exist: `quickbooks_integration` has zero code consumers — dormant; `google_drive_import` gates the Drive import.)*
 
@@ -2187,16 +2187,23 @@ fraud from one sign; don't put a reply-to on a held e-mail; don't change either 
 `test_lead` is forced to `clear` on purpose (it proves texts arrive). Still true from Rule 46: the function reads only
 the website's form table.
 
-### 50. A time entry on a work order, or on job 225-165, needs a note (Dec 16 2026, behind `time_entry_note_required`)
+### 50. A time entry on a work order, or on job 225-065, needs a note (Dec 16 2026, behind `time_entry_note_required`)
 
-Decided by Chris, Dec 16 2026. In the 90 days before, 57 of 66 time entries on work orders had no note. The worker
-can type the note in the form's notes box as before, or leave it and be asked in a pop-up on Save. Flag off is
-exactly the old form.
+Decided by Chris, Dec 16 2026. The worker can type the note in the form's notes box as before, or leave it and be
+asked in a pop-up on Save. Flag off is exactly the old form. In the 90 days before, all 22 time entries on 225-065
+(Misc. UC Projects) had no note.
+
+**Corrected the same day.** The job is **225-065**; 225-165 was given by mistake. And **time off never needs a note**:
+the first build asked for one on sick, vacation and holiday time, because the database stores every overhead bucket
+(006-SICK, 007-VAC, 008-HOL, 002-GA, 001-GAS …) and SYS-000 as `project_type = 'work_order'`. A work order, for this
+rule, is what the Work Orders page lists: that type on a real job (`category = 'construction'`).
 
 - **One definition**: [`timeEntryNoteRule.ts`](src/utils/timeEntryNoteRule.ts) (pure, unit-tested).
-  `getNoteRequirement(project, flagOn)` returns `'work_order'` (`projects.project_type = 'work_order'`), `'project'`
-  (number in `NOTE_REQUIRED_PROJECT_NUMBERS`, today `['225-165']`) or `null`. `hasNote()` trims: one character that
-  is not a space is enough. **Adding a job is one line in that array.**
+  `getNoteRequirement(project, flagOn)` checks, in this order: a PTO project number (`isPTOProject`) ⇒ `null`, always,
+  even if `category` was not loaded; `project_type = 'work_order'` and `category` not `overhead` / `system` ⇒
+  `'work_order'`; number in `NOTE_REQUIRED_PROJECT_NUMBERS` (today `['225-065']`) ⇒ `'project'`; else `null`.
+  `hasNote()` trims: one character that is not a space is enough. **Adding a job is one line in that array** — that
+  also works for an overhead bucket (G&A time on 002-GA does not ask today; add `'002-GA'` if it should).
 - **Where it runs**: the shared [`ManualTimeEntrySheet`](src/components/time-entry-form/ManualTimeEntrySheet.tsx),
   so worker add, worker edit, admin add and admin edit are all covered by one check in `handleSave`. It applies to
   everyone, and to an old entry with no note when someone edits it. The note is asked **last**: only when worker,
@@ -2218,7 +2225,9 @@ exactly the old form.
 **Pitfalls**: keep the pop-up pinned near the top of the screen (on a phone the keyboard covers the bottom half);
 place it with `inset-x-4 mx-auto`, never a translate (Gotcha #72); keep it above z-60 (Gotcha #73); a tap outside
 must not close it (the second tap of a double tap on Save lands there); the flag is asked for only while a sheet
-is open (`{ ask: open }`, Gotcha #90a); don't decide the rule from the picker's list or from a category. Check:
+is open (`{ ask: open }`, Gotcha #90a); don't decide the rule from the picker's list or from the expense category;
+never test `project_type = 'work_order'` alone to mean "a work order" (it also matches time off and every overhead
+bucket), and a test fixture for a PTO project must use the stored shape (`work_order` / `overhead`). Check:
 `scripts/mobile-harness/note-required.mjs`; unit tests `src/utils/__tests__/timeEntryNoteRule.test.ts`.
 
 ---
