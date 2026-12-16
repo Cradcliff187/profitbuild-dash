@@ -17,6 +17,7 @@ import { ReportField } from "@/utils/reportExporter";
 import { ArrowRight, CheckCircle2, Save } from "lucide-react";
 import { BrandedLoader } from "@/components/ui/branded-loader";
 import { toast } from "sonner";
+import { useBusyAction } from "@/hooks/useBusyAction";
 import { Constants } from "@/integrations/supabase/types";
 
 export interface FieldMetadata {
@@ -417,6 +418,8 @@ export function SimpleReportBuilder({ onRunReport }: { onRunReport: (config: Rep
       toast.error("Failed to save", { description: "Could not save the report. Please try again." });
     }
   };
+  // A second tap on Save would insert the report twice.
+  const [saveReportOnce, savingReport] = useBusyAction(handleSaveReport);
 
   return (
     <div className="space-y-6 w-full max-w-full overflow-hidden">
@@ -682,8 +685,8 @@ export function SimpleReportBuilder({ onRunReport }: { onRunReport: (config: Rep
             <Button variant="outline" onClick={() => setSaveDialogOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={handleSaveReport} disabled={!saveName.trim()}>
-              Save Report
+            <Button onClick={saveReportOnce} disabled={savingReport || !saveName.trim()}>
+              {savingReport ? 'Saving...' : 'Save Report'}
             </Button>
           </DialogFooter>
         </DialogContent>

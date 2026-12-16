@@ -102,10 +102,10 @@ export const useReceiptBulkActions = ({
   }, [selectedIds, loadReceipts, setSelectedIds]);
 
   const handleBulkReject = useCallback(async (reason: string) => {
-    if (selectedIds.length === 0) return;
+    if (selectedIds.length === 0) return false;
     if (!reason || reason.trim().length === 0) {
       toast.error('Rejection reason is required');
-      return;
+      return false;
     }
     
     try {
@@ -136,6 +136,7 @@ export const useReceiptBulkActions = ({
       }
       setSelectedIds([]);
       loadReceipts();
+      return true;
     } catch (error: any) {
       const errorMessage = error?.message || 'Failed to reject receipts';
       console.error('Bulk receipt rejection error:', {
@@ -146,6 +147,7 @@ export const useReceiptBulkActions = ({
         stack: error?.stack
       });
       toast.error(`Failed to reject ${selectedIds.length} ${selectedIds.length === 1 ? 'receipt' : 'receipts'}: ${errorMessage}`);
+      return false; // the caller keeps what was typed
     }
   }, [selectedIds, loadReceipts, setSelectedIds, setBulkRejectDialogOpen]);
 

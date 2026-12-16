@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { useBusyKeys } from "@/hooks/useBusyAction";
 import { useQueryClient } from '@tanstack/react-query';
 import { Edit, Trash2, CheckCircle, X, MoreHorizontal, Link as LinkIcon, Plus, FileText, Search, Filter } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -44,6 +45,10 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
 }) => {
   const [changeOrders, setChangeOrders] = useState<ChangeOrder[]>([]);
   const [loading, setLoading] = useState(true);
+  // One action per change order at a time. Approve runs five or six requests
+  // and inserts an accepted quote on the way; a second tap during that window
+  // could insert a second one (doubling the committed cost) — see useBusyAction.
+  const rowBusy = useBusyKeys();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<ChangeOrderStatus | 'all'>('all');
   const { user } = useAuth();
@@ -479,7 +484,7 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
                                 </AlertDialogHeader>
                                 <AlertDialogFooter>
                                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                  <AlertDialogAction onClick={() => handleApprove(changeOrder)}>
+                                  <AlertDialogAction onClick={() => rowBusy.run(changeOrder.id, () => handleApprove(changeOrder))}>
                                     Approve
                                   </AlertDialogAction>
                                 </AlertDialogFooter>
@@ -500,7 +505,7 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
                                 </AlertDialogHeader>
                                 <AlertDialogFooter>
                                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                  <AlertDialogAction onClick={() => handleReject(changeOrder)} className="bg-red-600 hover:bg-red-700">
+                                  <AlertDialogAction onClick={() => rowBusy.run(changeOrder.id, () => handleReject(changeOrder))} className="bg-red-600 hover:bg-red-700">
                                     Reject
                                   </AlertDialogAction>
                                 </AlertDialogFooter>
@@ -538,7 +543,7 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
                             </AlertDialogHeader>
                             <AlertDialogFooter>
                               <AlertDialogCancel>Cancel</AlertDialogCancel>
-                              <AlertDialogAction onClick={() => handleDelete(changeOrder.id)}>
+                              <AlertDialogAction onClick={() => rowBusy.run(changeOrder.id, () => handleDelete(changeOrder.id))}>
                                 Delete
                               </AlertDialogAction>
                             </AlertDialogFooter>
@@ -672,7 +677,7 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
                                     </AlertDialogHeader>
                                     <AlertDialogFooter>
                                       <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                      <AlertDialogAction onClick={() => handleApprove(changeOrder)}>
+                                      <AlertDialogAction onClick={() => rowBusy.run(changeOrder.id, () => handleApprove(changeOrder))}>
                                         Approve
                                       </AlertDialogAction>
                                     </AlertDialogFooter>
@@ -694,7 +699,7 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
                                     </AlertDialogHeader>
                                     <AlertDialogFooter>
                                       <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                      <AlertDialogAction onClick={() => handleReject(changeOrder)} className="bg-red-600 hover:bg-red-700">
+                                      <AlertDialogAction onClick={() => rowBusy.run(changeOrder.id, () => handleReject(changeOrder))} className="bg-red-600 hover:bg-red-700">
                                         Reject
                                       </AlertDialogAction>
                                     </AlertDialogFooter>
@@ -736,7 +741,7 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
                                 </AlertDialogHeader>
                                 <AlertDialogFooter>
                                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                  <AlertDialogAction onClick={() => handleDelete(changeOrder.id)}>
+                                  <AlertDialogAction onClick={() => rowBusy.run(changeOrder.id, () => handleDelete(changeOrder.id))}>
                                     Delete
                                   </AlertDialogAction>
                                 </AlertDialogFooter>

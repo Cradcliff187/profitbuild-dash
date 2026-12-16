@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import { useBusyAction } from "@/hooks/useBusyAction";
 import { Save, Plus, TrendingUp, TrendingDown, FileText, Download, Eye, Printer, MoreHorizontal, Trash2, Check, ChevronsUpDown, AlertTriangle } from "lucide-react";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
@@ -98,7 +99,8 @@ interface QuoteFormProps {
   estimates: Estimate[];
   initialQuote?: Quote;
   preSelectedEstimateId?: string;
-  onSave: (quote: Quote) => void;
+  /** May return a promise; the Save button stays busy until it settles. */
+  onSave: (quote: Quote) => void | Promise<void>;
   onCancel: () => void;
   mode?: 'edit' | 'view';
   /** When provided, generated contract(s) for this quote are shown in the Quote Document section */
@@ -741,9 +743,16 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
     // passed, so it can never appear alongside a "fix validation errors" toast
     // (the old placement fired it before validation, producing contradictory toasts).
     toast.info("Saving Quote", { description: "Processing quote details..." });
-    onSave(quote);
+    // Awaited so the button stays busy until the save has finished (the parent's
+    // handler is async and navigates away on success).
+    await onSave(quote);
     // Success toast moved to Quotes.tsx handleSaveQuote (shown after DB confirms save)
   };
+
+  // The save button never disabled itself. On /quotes/new a duplicate-number
+  // error is retried with a fresh number, so a double tap made two quotes; two
+  // overlapping updates could double the line items. One save at a time.
+  const [saveOnce, saving] = useBusyAction(handleSave);
 
   // Change order quotes don't need an estimate - show loading only if we're expecting an estimate
   if (!selectedEstimate) {
@@ -1659,10 +1668,10 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
           </div>
           {!isViewMode && (
             <Button 
-              onClick={handleSave}
-              disabled={(!selectedEstimate && !initialQuote) || !selectedPayee || (selectedEstimate && selectedLineItemIds.length === 0)}
+              onClick={saveOnce}
+              disabled={saving || (!selectedEstimate && !initialQuote) || !selectedPayee || (selectedEstimate && selectedLineItemIds.length === 0)}
             >
-              {initialQuote ? 'Update Quote' : 'Create Quote'}
+              {saving ? 'Saving...' : initialQuote ? 'Update Quote' : 'Create Quote'}
             </Button>
           )}
         </div>

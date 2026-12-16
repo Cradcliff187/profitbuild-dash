@@ -204,8 +204,11 @@ export function useProjectNotes(projectId: string) {
     notes: notes || [],
     isLoading,
     addNote: addNoteMutation.mutate,
+    /** Resolves when the note is saved, rejects when it is not (the mutation has already toasted). */
+    addNoteAsync: addNoteMutation.mutateAsync,
     isAdding: addNoteMutation.isPending,
     updateNote: updateNoteMutation.mutate,
+    updateNoteAsync: updateNoteMutation.mutateAsync,
     deleteNote: deleteNoteMutation.mutate,
     uploadAttachment,
   };

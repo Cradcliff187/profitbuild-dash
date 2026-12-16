@@ -397,7 +397,7 @@ export const ReceiptsManagement = forwardRef<ReceiptsManagementRef>((props, ref)
       onOpenChange={setRejectDialogOpen}
       onConfirm={async (reason) => {
         if (receiptToReject) {
-          await actions.handleRejectReceipt(receiptToReject, reason);
+          return actions.handleRejectReceipt(receiptToReject, reason);
         }
       }}
       entryCount={1}

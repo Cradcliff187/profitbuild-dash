@@ -38,6 +38,7 @@ If the dev server cannot bind IPv6 (some containers), start it with
 | `no-full-reloads.mjs` | Findings 5, 7: Edit on a project card, Expenses > View Project and the desktop project row must not reload the app (a marker on `window` must survive); branding fetched once per load; Projects downloads no quotes. |
 | `no-blank-reloads.mjs` | Sweep B2, B4, B12, B13: the tabbed Time Tracker and Settings survive the app coming back to the front (simulated resume), All Expenses keeps rows while searching, Dashboard Refresh keeps the dashboard. |
 | `touch-scroll.mjs` | Sweep S1, S2, S9: a tap in the photo viewer does not change photo; the change-orders + does not cover Attach; the + does not cover the last row at the end of a list. |
+| `taps.mjs` | Sweep T10, T11, T12, B11: `[admin\|field]`. Tapping an estimate card body opens it; a note whose save fails stays in the open sheet; a double tap on Approve sends one request; a failed reject keeps the reason. `field` runs the note check only. |
 
 ## Rules
 

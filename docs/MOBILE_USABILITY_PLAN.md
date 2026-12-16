@@ -18,7 +18,8 @@ it is the hand-off for whoever picks the work up next.
 | 3 | No full app reloads on in-app links; stop wasted loading; lint rule (findings 5, 7) | **Open, not merged** — branch `claude/mobile-no-full-reloads`, stacked on PR 2 (its diff includes PR 2 until that merges) |
 | 4 | Sweep: screens that blank or lose typed input when they reload (B2–B22) | **Open, not merged** — branch `claude/mobile-no-blank-reloads`, stacked on PR 3 |
 | 5 | Sweep: touch and scroll (S1–S16) | **Open, not merged** — branch `claude/mobile-touch-scroll`, stacked on PR 4 |
-| 6+ | Rest of the sweep: taps, wasted loading | Not started — see "The sweep" |
+| 6 | Sweep: taps — buttons that fire twice, card taps that do nothing, typed text lost on a failed save (T1, T2, T4–T7, T10–T12, T15, B1, B11) | **Open, not merged** — branch `claude/mobile-taps`, stacked on PR 5 |
+| 7+ | Rest of the sweep: wasted loading (W-rows) | Not started — see "The sweep" |
 
 **Merge hold:** after PR 1 merges, nothing else merges until Chris confirms PR 1
 is good on his iPhone. Later PRs can be opened and tested, not merged.
@@ -238,21 +239,21 @@ button never re-renders from.
 
 | # | Where | Problem | Call | State |
 |---|---|---|---|---|
-| T1 | `ChangeOrdersList.tsx` `handleApprove` | Approve stays live for 5–6 requests; a second tap can create a second **accepted** auto-quote on the same lines (doubles committed cost) or throw an error after the first succeeded. Reject/Delete have the same gap but are harmless | fix | open |
-| T2 | `QuoteForm.tsx` `handleSave` (+ `Quotes.tsx`, `useProjectData.tsx` `handleSaveQuote`) | Create/Update Quote never disables. Create retries on a duplicate number, so a double tap makes two quotes; two overlapping updates can double the line items | fix | open |
+| T1 | `ChangeOrdersList.tsx` `handleApprove` | Approve stays live for 5–6 requests; a second tap can create a second **accepted** auto-quote on the same lines (doubles committed cost) or throw an error after the first succeeded. Reject/Delete have the same gap but are harmless | fix | **fixed in PR 6** — the three actions share one synchronous per-row guard (`useBusyKeys`). Read and type-checked; not driven in the harness (the approve chain needs six faked writes) |
+| T2 | `QuoteForm.tsx` `handleSave` (+ `Quotes.tsx`, `useProjectData.tsx` `handleSaveQuote`) | Create/Update Quote never disables. Create retries on a duplicate number, so a double tap makes two quotes; two overlapping updates can double the line items | fix | **fixed in PR 6** — Save runs once (`useBusyAction`), the button greys out and says "Saving..." until the save and reload finish. Not driven in the harness |
 | T3 | `project-routes/QuoteEditRoute.tsx` | "Update Quote" on the project-scoped edit page (`/projects/:id/estimates/quotes/:quoteId/edit`) reloads and navigates but **never writes the quote** (`QuoteForm` only hands the quote to `onSave`; this route's `onSave` ignores it; the project-side `handleSaveQuote` is insert-only) | decide (D3) | confirmed by reading |
-| T4 | `PayeesList.tsx` / `PayeeForm.tsx` | Add/Update Payee reads a ref for `disabled`, so the button never greys out or says "Saving…"; second tap shows "Failed to save" after a success | fix | open |
-| T5 | `reports/SimpleReportBuilder.tsx` | Save Report can insert twice | fix | open |
-| T6 | `pages/TrainingAdmin.tsx` | Assign Training sends every assignee two e-mails on a double tap; content create inserts twice | fix | open |
-| T7 | `FieldVideoCapture`, `BidVideoCapture`, `FieldPhotoCapture`, `BidPhotoCapture` | Upload button's busy flag flips only inside the upload hook, after the page has already waited on a file read — a double tap uploads the same video twice | fix (page-local flag; the offline queue is not touched) | open |
+| T4 | `PayeesList.tsx` / `PayeeForm.tsx` | Add/Update Payee reads a ref for `disabled`, so the button never greys out or says "Saving…"; second tap shows "Failed to save" after a success | fix | **fixed in PR 6** — the form guards itself and tells the list, whose buttons now grey out and say "Saving..." |
+| T5 | `reports/SimpleReportBuilder.tsx` | Save Report can insert twice | fix | **fixed in PR 6** |
+| T6 | `pages/TrainingAdmin.tsx` | Assign Training sends every assignee two e-mails on a double tap; content create inserts twice | fix | **fixed in PR 6** — Assign Training and Create/Update each run once |
+| T7 | `FieldVideoCapture`, `BidVideoCapture`, `FieldPhotoCapture`, `BidPhotoCapture` | Upload button's busy flag flips only inside the upload hook, after the page has already waited on a file read — a double tap uploads the same video twice | fix (page-local flag; the offline queue is not touched) | **fixed in PR 6** — a page-local guard on all four screens; the upload hooks and the offline queue are untouched. Not driven in the harness (needs a camera capture) |
 | T8 | `BidPhotoCapture`, `BidVideoCapture` | Says "uploaded" and throws the capture away when the upload failed (`upload()` returns null for both "failed" and "queued offline") | decide (D4) — the clean fix changes the upload hook that owns the offline queue | open |
 | T9 | `ExpensesList.tsx` row menu Delete; quote attachment Remove; Role Management role "×" | One tap deletes, no confirmation. Revenues already confirm | decide (D5) | open |
-| T10 | `ui/mobile-list-card.tsx` `handleCardTap` | Ignores a tap when any ancestor has `data-state`; Radix tab panels have one, so tapping a card body does nothing on Estimates, the project Estimates tab and the Documents hub (the ⋮ menu still works) | fix | **verified** in the harness: tapping a card body on Estimates does nothing |
-| T11 | `notes/NoteComposer.tsx` | Clears the text and closes before the save is known to have worked; a failed save loses the typed or dictated note | fix (sheet stays open, "Sending…", until saved) | open |
-| T12 | `TimeEntriesCardView`, `receipts/ReceiptsCardView` (+ action hooks) | Approve / Reject / bulk buttons show nothing until the network answers; double tap gives two toasts. Receipt actions also call `auth.getUser()` first | fix | open |
-| T13 | `schedule/FieldTaskCard.tsx` Mark Complete | No pending state (harmless duplicate) | fix | open |
-| T14 | `WorkOrderCard`, `WorkOrdersTableView`, `Projects.tsx` delete/bulk, `PdfPreviewModal` download, `ClientsList`, `PayeesList` toggles, `TaskEditPanel` Save, `ProjectEditForm` | No in-flight state; `ProjectEditForm` sets its flag after a network validation | fix the phone-visible ones | open |
-| T15 | `NoteCard` menu (16–20px) and Save/Cancel (24px), `mobile-list-card` ⋮ (32px), `NoteComposer` remove-attachment (24px) | Tap targets under 44px | fix by enlarging the hit area only, no visual change | open |
+| T10 | `ui/mobile-list-card.tsx` `handleCardTap` | Ignores a tap when any ancestor has `data-state`; Radix tab panels have one, so tapping a card body does nothing on Estimates, the project Estimates tab and the Documents hub (the ⋮ menu still works) | fix | **fixed in PR 6** — only a Radix element *inside* the card blocks the tap. Harness: list cards 60 → 60 before (nothing opened), 60 → 0 after |
+| T11 | `notes/NoteComposer.tsx` | Clears the text and closes before the save is known to have worked; a failed save loses the typed or dictated note | fix (sheet stays open, "Sending…", until saved) | **fixed in PR 6** — the composer waits for the save; on failure the sheet stays open with the text. Harness (admin and field): "sheet closed, text gone" before, text kept after. Editing a note on the timeline waits the same way |
+| T12 | `TimeEntriesCardView`, `receipts/ReceiptsCardView` (+ action hooks) | Approve / Reject / bulk buttons show nothing until the network answers; double tap gives two toasts. Receipt actions also call `auth.getUser()` first | fix | **fixed in PR 6** for the row Approve / Reject buttons on both lists — one request per double tap (harness: 2 writes before, 1 after), button says "Approving...". Bulk buttons and the `auth.getUser()` in the receipt hooks are unchanged |
+| T13 | `schedule/FieldTaskCard.tsx` Mark Complete | No pending state (harmless duplicate) | fix | left as is — both taps write the same value (complete), so nothing visible happens |
+| T14 | `WorkOrderCard`, `WorkOrdersTableView`, `Projects.tsx` delete/bulk, `PdfPreviewModal` download, `ClientsList`, `PayeesList` toggles, `TaskEditPanel` Save, `ProjectEditForm` | No in-flight state; `ProjectEditForm` sets its flag after a network validation | fix the phone-visible ones | **partly fixed in PR 6**: the work-order card's Mark Complete and Delete run once. The desktop table, bulk actions, download and toggles are unchanged (office screens, low risk) |
+| T15 | `NoteCard` menu (16–20px) and Save/Cancel (24px), `mobile-list-card` ⋮ (32px), `NoteComposer` remove-attachment (24px) | Tap targets under 44px | fix by enlarging the hit area only, no visual change | **fixed in PR 6** — an invisible `::after` widens the tap area to about 44px on the note ⋮ and Save/Cancel, the card ⋮ and the remove-attachment ×. Nothing looks different. Class change only, not measured on a phone |
 
 Checked and already guarded: the time-entry sheets, receipt add/edit, Approve
 week, field and lead quick-action bars, lead screens, dispatch, expense /
@@ -338,7 +339,7 @@ the auth context hands out a **new `user` object**. Every effect keyed on
 
 | # | Where | What you see on the phone | Call | State |
 |---|---|---|---|---|
-| B1 | `notes/NoteComposer.tsx`, `ProjectNotesTimeline.tsx` edit | Same as T11: the note is cleared before the save is known to have worked | fix | open — goes with T11 in the taps PR |
+| B1 | `notes/NoteComposer.tsx`, `ProjectNotesTimeline.tsx` edit | Same as T11: the note is cleared before the save is known to have worked | fix | **fixed in PR 6** — see T11 |
 | B2 | `time-tracker/MobileTimeTracker.tsx` (admins, managers, admin+field, flag-off field workers) | After unlocking the phone or switching back, the tracker flashes "Loading time tracker..." and a half-typed time entry or receipt is gone. Probably also when returning from the camera on Android | fix (`[user?.id]`, never flip the loading flag back on) | **fixed in PR 4**, verified before/after in the harness |
 | B3 | `contexts/RoleContext.tsx` | Roles are refetched on every resume; one failed request empties them and the app swaps to the wrong role's screens until a full reload | decide (D8 — role/session code) | open |
 | B4 | `pages/Settings.tsx` | Start changing your phone number, glance at a text, come back: the field shows the old value | fix (`[user?.id, isAdmin]`) | **fixed in PR 4**, verified before/after in the harness |
@@ -348,7 +349,7 @@ the auth context hands out a **new `user` object**. Every effect keyed on
 | B8 | `pages/WorkOrders.tsx` | Blanks to "Loading work orders..." after every action, including cancelling the create dialog | fix | **fixed in PR 4** (same one-line pattern; by reading, not driven in the harness) |
 | B9 | `hooks/useLineItemControl.ts` (Cost Tracking) | Mark a line final / allocate and the page is replaced by "Loading line..." and returns at the top | fix (loading flag only — no calculation touched) | **fixed in PR 4** (same one-line pattern; by reading, not driven in the harness) |
 | B10 | `pages/RoleManagement.tsx` (+ `CreateUserModal`) | Page becomes skeletons after every role change; after creating a user the "copy the temporary password now" screen never shows | fix | **fixed in PR 4** (same one-line pattern; by reading, not driven in the harness) |
-| B11 | `RejectTimeEntryDialog.tsx` (time entries and receipts) | Rejection reason is lost if the reject fails | fix | open |
+| B11 | `RejectTimeEntryDialog.tsx` (time entries and receipts) | Rejection reason is lost if the reject fails | fix | **fixed in PR 6** — the reject handlers now answer true/false and the dialog only clears and closes on true. Harness: "dialog closed, reason gone" before, reason kept after |
 | B12 | `useExpensesQuery.ts` / `ExpensesList.tsx` | All Expenses shows "No expenses found" between keystrokes while searching, so the page jumps | fix (keep previous rows while the next search loads) | **fixed in PR 4**, verified before/after in the harness |
 | B13 | `pages/Dashboard.tsx` | Refresh replaces the whole dashboard with a loader | fix | **fixed in PR 4**, verified before/after in the harness |
 | B14 | `ActivityFeedList.tsx` | "Load more" throws the feed away and scrolls it to the top | fix | **fixed in PR 4** (same one-line pattern; by reading, not driven in the harness) |
@@ -444,6 +445,20 @@ Nothing here has been run on a real iPhone or Android phone.
 6. A project's Change Orders: the round + should sit above the Note / Camera / Attach bar, not on top of Attach.
 7. Scroll to the very end of Projects, Leads or Quotes: the last row should be fully visible above the + button.
 8. Field Media → Timeline: one smooth scroll, not a box that scrolls inside the page.
+
+**PR 6 (taps):**
+
+1. Estimates: tap the body of an estimate card (not the ⋮). It should open.
+2. In a project, tap Note, type a line, turn on airplane mode, tap send. The
+   sheet should stay open with your words in it and show "Failed to add note".
+   Turn airplane mode off and send again.
+3. Time Entries → All entries: tap Approve twice fast on a pending entry. One
+   "approved" message, not two.
+4. Reject an entry with airplane mode on: the reason you typed should still be
+   there.
+5. Take a photo or video in a project and tap Upload twice fast: one photo in
+   Media, not two. (This one could not be tested without a camera.)
+6. The small ⋮ on a note and on a list card should be easier to hit.
 
 **Things only a real phone can show:**
 

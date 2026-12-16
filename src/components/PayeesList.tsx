@@ -50,6 +50,8 @@ export const PayeesList = forwardRef<PayeesListRef, PayeesListProps>(({ showForm
   const isMobile = useIsMobile();
   const queryClient = useQueryClient();
   const isSubmittingRef = useRef(false);
+  // The ref alone never re-rendered the Save button; this state does.
+  const [isSavingPayee, setIsSavingPayee] = useState(false);
 
   // Expose function to open new form (resets editingPayee)
   useImperativeHandle(ref, () => ({
@@ -718,6 +720,7 @@ export const PayeesList = forwardRef<PayeesListRef, PayeesListProps>(({ showForm
                 onSuccess={handleFormSuccess}
                 onCancel={handleCloseForm}
                 isSubmittingRef={isSubmittingRef}
+                onSubmittingChange={setIsSavingPayee}
               />
             </div>
 
@@ -726,16 +729,16 @@ export const PayeesList = forwardRef<PayeesListRef, PayeesListProps>(({ showForm
                 type="button"
                 variant="outline"
                 onClick={handleCloseForm}
-                disabled={isSubmittingRef.current}
+                disabled={isSavingPayee}
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
                 form="payee-form"
-                disabled={isSubmittingRef.current}
+                disabled={isSavingPayee}
               >
-                {isSubmittingRef.current ? "Saving..." : (editingPayee ? "Update Payee" : "Add Payee")}
+                {isSavingPayee ? "Saving..." : (editingPayee ? "Update Payee" : "Add Payee")}
               </Button>
             </div>
           </SheetContent>

@@ -3,11 +3,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { useBusyAction } from "@/hooks/useBusyAction";
 
 interface RejectTimeEntryDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onConfirm: (reason: string) => void;
+  /** Return `false` when the reject did not go through: the reason is then kept and the dialog stays open. */
+  onConfirm: (reason: string) => void | boolean | Promise<void | boolean>;
   entryCount: number;
 }
 
@@ -19,12 +21,15 @@ export const RejectTimeEntryDialog = ({
 }: RejectTimeEntryDialogProps) => {
   const [reason, setReason] = useState("");
 
-  const handleConfirm = () => {
+  // Clear the reason and close only once the reject has gone through. A failed
+  // reject used to throw away what was typed.
+  const [handleConfirm, rejecting] = useBusyAction(async () => {
     if (!reason.trim()) return;
-    onConfirm(reason);
+    const result = await onConfirm(reason);
+    if (result === false) return;
     setReason("");
     onOpenChange(false);
-  };
+  });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -49,15 +54,15 @@ export const RejectTimeEntryDialog = ({
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={rejecting}>
             Cancel
           </Button>
           <Button 
             variant="destructive" 
             onClick={handleConfirm}
-            disabled={!reason.trim()}
+            disabled={rejecting || !reason.trim()}
           >
-            Reject {entryCount === 1 ? 'Entry' : 'Entries'}
+            {rejecting ? 'Rejecting...' : `Reject ${entryCount === 1 ? 'Entry' : 'Entries'}`}
           </Button>
         </DialogFooter>
       </DialogContent>
