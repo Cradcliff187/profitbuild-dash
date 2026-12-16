@@ -10,6 +10,7 @@ import { Expense } from "@/types/expense";
 import { ProjectWithFinancials } from "@/types/projectFinancials";
 import type { Database } from "@/integrations/supabase/types";
 import { parseDateOnly } from "@/utils/dateUtils";
+import { createQuote } from "@/utils/quoteSave";
 
 type ChangeOrder = Database['public']['Tables']['change_orders']['Row'];
 
@@ -348,52 +349,9 @@ export function useProjectData(projectId: string | undefined): UseProjectDataRet
   const handleSaveQuote = useCallback(
     async (quote: Quote) => {
       try {
-        // Extract sequence number from quote_number (e.g., "225-012-QTE-01-02" → 2)
-        const sequenceNumber = parseInt(quote.quoteNumber.split("-").pop() || "1", 10);
-
-        // Insert quote into database
-        const { data: quoteData, error } = await supabase
-          .from("quotes")
-          .insert({
-            project_id: quote.project_id,
-            estimate_id: quote.estimate_id,
-            payee_id: quote.payee_id,
-            quote_number: quote.quoteNumber,
-            sequence_number: sequenceNumber,
-            date_received: quote.dateReceived.toISOString().split("T")[0],
-            status: quote.status,
-            accepted_date: quote.accepted_date ? quote.accepted_date.toISOString().split("T")[0] : null,
-            valid_until: quote.valid_until ? quote.valid_until.toISOString().split("T")[0] : null,
-            includes_materials: quote.includes_materials,
-            includes_labor: quote.includes_labor,
-            total_amount: quote.total,
-            notes: quote.notes,
-            attachment_url: quote.attachment_url,
-          })
-          .select()
-          .single();
-
-        if (error) throw error;
-
-        // Insert line items
-        if (quote.lineItems.length > 0) {
-          const { error: lineItemsError } = await supabase.from("quote_line_items").insert(
-            quote.lineItems.map((item) => ({
-              quote_id: quoteData.id,
-              estimate_line_item_id: item.estimateLineItemId,
-              category: item.category,
-              description: item.description,
-              quantity: item.quantity,
-              rate: item.pricePerUnit,
-              cost_per_unit: item.costPerUnit || 0,
-              markup_percent: item.markupPercent,
-              markup_amount: item.markupAmount,
-              sort_order: 0,
-            }))
-          );
-
-          if (lineItemsError) throw lineItemsError;
-        }
+        // Same save the Quotes page uses (utils/quoteSave): carries the discount,
+        // change-order line links, and the duplicate-number retry.
+        const quoteData = await createQuote(quote);
 
         // Created from an imported document: relink that existing project_documents
         // row to this quote (no duplicate doc, no re-upload). Best-effort — the quote

@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import { keepTypedQuoteLines } from "@/utils/quoteLineSelection";
 import { useBusyAction } from "@/hooks/useBusyAction";
 import { Save, Plus, TrendingUp, TrendingDown, FileText, Download, Eye, Printer, MoreHorizontal, Trash2, Check, ChevronsUpDown, AlertTriangle } from "lucide-react";
 import { format } from "date-fns";
@@ -496,10 +497,12 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
         ))
       );
 
-      const quoteLineItems = validItems.map(item => 
-        createQuoteLineItemFromSource(item, item.source)
+      // Lines that are still ticked keep what was typed on them; only a newly
+      // ticked line is built from the estimate. Rebuilding them all here reset
+      // the costs already entered whenever another line was ticked.
+      setLineItems(prev =>
+        keepTypedQuoteLines(prev, validItems, item => createQuoteLineItemFromSource(item, item.source))
       );
-      setLineItems(quoteLineItems);
     } else if (selectedEstimate && !initialQuote && selectedLineItemIds.length === 0) {
       setLineItems([]);
     }
