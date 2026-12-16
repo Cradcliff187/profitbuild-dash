@@ -26,7 +26,11 @@ it is the hand-off for whoever picks the work up next.
 | 11 | Decisions D6 + D1: field job screen loads no office data; Estimates has no live listener | **Merged** — a field-only user's job page fetches the project row and nothing else from the shared loader (was 12 requests: every estimate with its lines, quotes, expenses, splits, change orders, two counts, media, documents and a company-wide profit report); the Estimates page opens no live connection and reloads quietly when the app comes back after a minute |
 | 12 | Decisions D9 + D14: filters kept across tabs; Estimates View / Edit / New are real addresses | **Merged** — on Expenses, Time Entries and the tabbed Time Tracker a tab keeps its search, filters and loaded rows after a look at another tab (a tab is built when first opened, then kept hidden); on Estimates, View / Edit / New each have an address, so the phone's Back gesture returns to the list at the same place |
 | 13 | Small cleanups: W10, W11, W13, W18, W20, T14, W8b (lazy part) | **Merged** — tabbed Time Tracker: the job picker's project list loads when the picker opens and the clock ticks every 15s (was every second); My Training, Reports and the receipt edit dialog no longer make a "who am I" server call on open; Estimates loads in two side-by-side requests with the lines inside each estimate (was three in a row, lines cut off at 1,000); Work Orders' duplicate fallback query removed; a field worker's phone no longer asks for the Crew Dispatch flag; notifications and the worker list are shared answers; office buttons guarded against a double click; lead gallery images load lazily |
-| — | What is left | On 2026-12-16 Chris approved every decision except D11, D12, D13 (he will check those on his phone) — see "For Chris to decide" for the state of each |
+| 14 | Decision D15: a new quote can be made on a phone | **Merged** (#248) — the phone form lists every line with its box |
+| 15 | Decision D16: Quotes, Time Entries and Receipts open no live connection | **Merged** (#249) — they refresh after your own action, on pull, and on return to the app |
+| 16 | Decision D7 (option 1): receipt photos and bottom-bar job photos stored at 1920px | **Merged** (#250) — new photos only |
+| 17 | Decisions D11 + D12 (chip) + D13 (left alone): PDFs open in the device's viewer on phones; the next-stop bar stays in view on phones | **Merged** (#251) |
+| — | What is left | No code. On 2026-12-16 Chris left the last calls (D7, D11, D12, D13, D15, D16) to the session; each is recorded under "For Chris to decide". Still open by choice: D7 options 2 and 3 (old photos), the other sticky bars in D12, `viewport-fit` in D13. Everything under "Needs a real phone" is still to do |
 
 **Merged, not yet published or checked on a phone.** The plan was to hold PRs 2–7
 until Chris had checked PR 1 on his iPhone. On 2026-12-16 Chris lifted the hold
@@ -405,9 +409,9 @@ line-item reports, timesheet grid, revenues list internals.
 | D8 | Keep the last known roles when the role lookup fails on resume (B3) | **DONE in PR 10** (`RoleContext`): a failed re-check keeps the roles; the first lookup is tried three times; roles are re-checked when the app comes back (at most once a minute) and when the connection returns, so a role an admin removes still reaches an open app. Found and fixed on the way: on every page load there was a gap where the user was known but the roles were not, and the app painted a no-role version of itself — a field worker's phone started three office data requests before switching to the field screens. `AuthContext` was not changed. Residual: a cold start where the lookup fails all three times still opens with no roles until the next return to the app corrects it. Original note: Yes. Today one failed request after the phone wakes can drop a field worker onto admin screens until a full reload. It is role/session code, so it was left alone. A one-line alternative in the auth context (keep the same `user` object when the id has not changed) would fix B2, B3, B4 and W10 together. |
 | D9 | Keep filters when switching tabs inside a page — Expenses, Time Entries, old Time Tracker (B15) | **DONE in PR 12.** A tab is built the first time it is opened and then stays mounted, hidden, while another tab shows. Nothing loads for a tab never opened. One side effect to know about: the Receipts tab on Time Entries has its own live listener (`useReceiptsData`); once opened it now stays connected while you are on the Time Entries tab — see D16. |
 | D10 | New quote: ticking another line item resets costs already typed on other lines (B16) | **DONE in PR 8** (`utils/quoteLineSelection.ts`, unit-tested): a line that stays ticked keeps what was typed; a line unticked and ticked again starts from the estimate. Original note: Yes, fix — it can save wrong numbers. Left alone because it changes data-entry behaviour in a financial form. |
-| D11 | On phones, open PDFs in the phone's own viewer instead of an in-page frame (S7) | Probably yes, but check on your iPhone first: open a multi-page drawing from a job's Drawings & docs and see whether you can get past page 1. |
-| D12 | Make "sticky" bars really stick on phones — next-stop chip, tab strips, day headers (S8) | Chip only: yes, small. All of them: that means making the inner page area the scroller on phones, a large change that touches everything in PRs 1 and 2 — not recommended now. |
-| D13 | Add `viewport-fit=cover` so iPhone safe areas are honoured (S15) | Check first: on your iPhone, do the bottom tab bar and the Note / Camera / Attach bar sit clear of the home-indicator line? If they crowd it, yes. It shifts every safe-area padding at once, so it needs a before/after look on a real phone. |
+| D11 | On phones, open PDFs in the phone's own viewer instead of an in-page frame (S7) | **DONE (2026-12-16, Chris left the call to me).** On a phone or tablet the PDF dialog shows no in-page frame: one large **Open PDF** link (opens the file in the device's own viewer) and Download. Desktop keeps the in-page preview. Covers job Drawings & docs, quote documents and PDFs attached to notes (all use `PdfPreviewModal`). The training viewer already had its own phone layout with a Download button and was left alone. Rule for which devices: `src/utils/nativePdfViewer.ts` (unit-tested). Check: `pinned-chip-pdf.mjs`. **Not seen on a real phone**: that the link opens the viewer from the home-screen app. |
+| D12 | Make "sticky" bars really stick on phones — next-stop chip, tab strips, day headers (S8) | **Chip DONE (2026-12-16, Chris left the call to me); the rest left as is.** On a phone the next-stop bar is pinned under the header while there is a stop to show (`fixed`, with a placeholder keeping its room, so nothing shifts or is covered). "No assignment today" is not pinned. Tablets are unchanged (the bar still scrolls away there: pinning it needs the sidebar's width). The other bars (Settings pills, old Time Tracker tabs, receipts select bar, lead day headers) still scroll with the page; making them stick means making the inner page area the scroller on phones, which is the large change. Check: `pinned-chip-pdf.mjs`. |
+| D13 | Add `viewport-fit=cover` so iPhone safe areas are honoured (S15) | **Left as it is, on purpose (2026-12-16, Chris left the call to me).** It moves the top and bottom padding of every screen at once, the app runs under a see-through status bar (`black-translucent`) so the header would move too, and none of it can be checked without a real iPhone. Nobody has reported the bottom bars crowding the home line. If they do: add `viewport-fit=cover` to the viewport tag in `index.html`, then look at the top and bottom of every main screen on an iPhone before publishing (and check the Lovable Publish dialog keeps the tag, Gotcha #31). |
 | D15 | **New (found 2026-12-16).** On a phone a new quote cannot be made at all: the form shows "Items in this quote · 0 items" with nothing to tick, so Create Quote stays off. The desktop table has the checkboxes; the phone layout lists only lines that are already ticked | **DONE (2026-12-16, Chris left the call to me).** Making a NEW quote on a phone lists every estimate and change-order line with its box, a count ("2 of 4 selected") and Select All / Clear; a tap anywhere on a row ticks it. Editing or viewing a quote still lists only that quote's own lines. Check: `quote-saves.mjs` (D15 rows). |
 | D16 | **New (found 2026-12-16).** Four more whole-table live (realtime) listeners of the kind D1 removed from Estimates: the Quotes list (`pages/Quotes.tsx`, `quotes-changes`), the Time Entries page (two: the pending count and receipts, `pages/TimeEntries.tsx`) and the Receipts tab (`hooks/useReceiptsData.ts`). Each reloads its list whenever anyone changes any row. Since PR 12 keeps an opened tab mounted, the Receipts one stays connected while you are on the Time Entries tab. The other listeners in the app are tied to one project or one lead and were left alone | **DONE (2026-12-16, Chris left the call to me).** All four removed. Quotes: reloads after your own save, delete or status change, on pull, and quietly on return to the app or window (never while a form is open). Time Entries: the two tab badges are plain count queries, refreshed at once by every action on the page, re-checked every two minutes while the page is on screen, and refreshed with both lists on return. Receipts tab: refreshed by every action on it and on return. Shared hook `useRefreshOnReturn` (listens for the tab coming back AND the desktop window getting focus, at most once a minute). Check: `no-live-listeners.mjs` (13 of 26 on main, 26 of 26 after). Still live, on purpose: listeners tied to ONE project, lead or quote. |
 | D14 | Estimates: make View / Edit a real page address, so the phone's Back gesture returns to the list instead of leaving Estimates | **DONE in PR 12.** `/estimates/new`, `/estimates/:id`, `/estimates/:id/edit` (same page component, like Quotes). Back gesture and the form's own Close both return to the list at the same place with the search kept; reloading on an estimate's address shows that estimate; the old `?create=work_order` / `?projectId=` links land on the New address; an address for an estimate that does not exist shows the list. |
@@ -559,6 +563,27 @@ Nothing here should look different. These are things to notice, not steps:
 Nothing should look different. The tabbed Time Tracker's "Open a job" list
 shows "Loading jobs…" for a moment the first time it opens.
 
+**PRs 14–17 (#248–#251, the last decisions):**
+
+1. New quote on the phone: Quotes → + → pick a project and a vendor. Every
+   line item should be listed with a box; tick two, type a cost, Create Quote.
+   **Do this on the SYS-TEST sandbox project first.**
+2. Add a receipt with the camera. Open it afterwards and zoom in: the small
+   print should still read clearly. (Photos are now stored at 1920px.)
+3. In a job, take a photo with the bottom bar's Camera. In Photos it should be
+   the right way up and filed under today.
+4. Open a PDF (a job's Drawings & docs, or a quote's attached document). You
+   should see one **Open PDF** button, not a preview. Tap it: the PDF opens in
+   the phone's own viewer with scroll and zoom. Check that you can get back to
+   the app afterwards, from the home-screen icon in particular.
+5. As a field worker with a job assigned today: scroll down the Today page.
+   The orange next-stop bar should stay just under the header, with no gap and
+   nothing hidden behind it. On an iPhone with a notch, check the bar is not
+   cut off at the top.
+6. Time Entries: approve an entry. The count on the tab should drop at once.
+7. Quotes and Receipts: nothing should look different. A change made by
+   someone else shows up when you pull down, or when you come back to the app.
+
 **Things only a real phone can show:**
 
 - iOS rubber-band: at the top, iOS also bounces the whole page while you pull.
@@ -585,6 +610,9 @@ shows "Loading jobs…" for a moment the first time it opens.
   branch cut from the open PR's head, and when that PR merges, move only the
   uncommitted work onto the new main (`git stash push -u`, `git checkout -B
   <branch> origin/main`, `git stash pop`). Nothing to resolve.
+- PRs 14–17 (#248–#251) and the required-note feature (#247, Rule 50 in
+  CLAUDE.md; not part of this plan) were each built on
+  `claude/confident-ride-fwzvca`, restarted from `main` after every merge.
 - A PR opened as a draft and marked ready in the same second can start two
   check runs that cancel each other (#243 did). The `pre-deploy` check then
   reads "cancelled", not "failed": re-run that one job once.

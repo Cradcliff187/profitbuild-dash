@@ -319,6 +319,10 @@ export default function AppLayout() {
             isFieldWorkerOnly && fieldHomeEnabled && "pb-20"
           )} style={{ width: '100%', maxWidth: '100%' }}>
             {/* Persistent "Next Stop" chip — field-worker screens (PR 3).
+                On a PHONE the window scrolls, not this <main>, so the chip
+                pins itself with `fixed top-[67px]` (this header's height) and
+                keeps its room in the page — see NextStopChip. The sticky
+                notes below describe tablets and up.
                 Direct child of the scroll container so sticky works. Its own
                 `sticky top-0` already pins it flush under the mobile fixed
                 header: Chromium resolves sticky offsets against the scroll
