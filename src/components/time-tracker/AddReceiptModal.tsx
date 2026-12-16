@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Camera as CameraIcon, X, Loader2, Search, ScanLine, CheckCircle2, AlertTriangle, Plus } from 'lucide-react';
 import { toast } from 'sonner';
+import { shrinkPhotoBlob } from '@/utils/shrinkPhoto';
 import { PayeeSelector } from '@/components/PayeeSelector';
 import { PayeeType } from '@/types/payee';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -379,7 +380,8 @@ export const AddReceiptModal: React.FC<AddReceiptModalProps> = ({
     try {
       // Convert data URL to blob
       const response = await fetch(capturedPhoto);
-      const blob = await response.blob();
+      // Stored at 1920px, not as the 3–15 MB original (see shrinkPhoto.ts).
+      const blob = await shrinkPhotoBlob(await response.blob());
 
       // Upload to storage
       const timestamp = Date.now();
