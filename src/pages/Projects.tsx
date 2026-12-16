@@ -1,3 +1,4 @@
+import { useBusyAction } from "@/hooks/useBusyAction";
 import { refreshProjectDependentData } from "@/lib/queryClient";
 import { useState, useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -300,7 +301,7 @@ const Projects = () => {
     }
   };
 
-  const handleDelete = async (projectId: string) => {
+  const handleDeleteOnce = async (projectId: string) => {
     try {
       console.log('Deleting project:', projectId);
       
@@ -342,7 +343,7 @@ const Projects = () => {
     }
   };
 
-  const handleBulkStatusUpdate = async (status: ProjectStatus) => {
+  const handleBulkStatusUpdateOnce = async (status: ProjectStatus) => {
     if (selectedIds.length === 0) return;
 
     try {
@@ -364,7 +365,7 @@ const Projects = () => {
     }
   };
 
-  const handleBulkDelete = async () => {
+  const handleBulkDeleteOnce = async () => {
     if (selectedIds.length === 0) return;
 
     try {
@@ -387,6 +388,12 @@ const Projects = () => {
       toast.error(error.message || "Failed to delete projects");
     }
   };
+
+  // One tap, one action (Gotcha #89): a second click while the first is still
+  // running is ignored.
+  const [handleDelete] = useBusyAction(handleDeleteOnce);
+  const [handleBulkStatusUpdate] = useBusyAction(handleBulkStatusUpdateOnce);
+  const [handleBulkDelete] = useBusyAction(handleBulkDeleteOnce);
 
   // Source facet + bulk action: office-only, and dormant until the project
   // source columns exist in the database (Rule 45).

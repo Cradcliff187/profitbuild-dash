@@ -176,8 +176,7 @@ const WorkOrders = () => {
       // setting it back to true here swapped the whole page for the loader and
       // threw away scroll position, open forms and list state (Gotcha #84).
 
-      // First, try to fetch with is_auto_generated field
-      const query = supabase
+      const { data, error } = await supabase
         .from('projects')
         .select(`
           *,
@@ -198,36 +197,9 @@ const WorkOrders = () => {
         .or(getProjectCategoryOrFilter())
         .order('created_at', { ascending: false });
 
-      let { data, error } = await query;
-
-      // If error is due to missing column, retry without is_auto_generated
-      if (error && error.message?.includes('is_auto_generated')) {
-        console.warn('is_auto_generated column not found, falling back to query without it');
-        const fallbackQuery = supabase
-          .from('projects')
-          .select(`
-            *,
-            estimates!left (
-              id,
-              is_current_version,
-              total_amount,
-              total_cost,
-              status,
-              is_auto_generated
-            ),
-            expenses!left (
-              id,
-              amount
-            )
-          `)
-          .eq('project_type', 'work_order')
-          .or(getProjectCategoryOrFilter())
-          .order('created_at', { ascending: false });
-        
-        const fallbackResult = await fallbackQuery;
-        data = fallbackResult.data;
-        error = fallbackResult.error;
-      }
+      // (A "retry without is_auto_generated" fallback used to sit here. It
+      // sent the identical query a second time, that column included, so it
+      // could only fail the same way twice.)
 
       if (error) {
         console.error('Error fetching work orders:', error);

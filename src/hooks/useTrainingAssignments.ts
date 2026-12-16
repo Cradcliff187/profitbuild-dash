@@ -14,12 +14,16 @@ import {
   NotificationResult
 } from '@/types/training';
 import { toast } from 'sonner';
+import { useAuth } from '@/contexts/AuthContext';
 
 // =============================================================================
 // ADMIN HOOK - Managing assignments
 // =============================================================================
 
 export function useTrainingAssignments(contentId?: string) {
+  // The signed-in user comes from the auth context, never a server call
+  // (Gotcha #63: getUser() holds up every other request while it runs).
+  const { user } = useAuth();
   const [assignments, setAssignments] = useState<TrainingAssignment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -56,8 +60,6 @@ export function useTrainingAssignments(contentId?: string) {
     options?: { due_date?: string; priority?: number; notes?: string }
   ): Promise<boolean> => {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-
       const assignmentsToCreate = userIds.map(userId => ({
         training_content_id: trainingContentId,
         user_id: userId,
@@ -152,6 +154,8 @@ export function useTrainingAssignments(contentId?: string) {
 // =============================================================================
 
 export function useMyTraining() {
+  const { user } = useAuth();
+  const userId = user?.id;
   const [items, setItems] = useState<MyTrainingItem[]>([]);
   const [stats, setStats] = useState<TrainingStats>({ 
     total: 0, completed: 0, pending: 0, overdue: 0, completionRate: 0 
@@ -159,10 +163,10 @@ export function useMyTraining() {
   const [isLoading, setIsLoading] = useState(true);
 
   const fetchMyTraining = useCallback(async () => {
-    setIsLoading(true);
+    // `isLoading` starts true and is only cleared below: a reload (after
+    // Mark complete, or Refresh) keeps the list on screen (Gotcha #84).
+    if (!userId) return;
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('Not authenticated');
 
       // Fetch assignments with content
       const { data: assignments, error: assignError } = await supabase
@@ -171,7 +175,7 @@ export function useMyTraining() {
           *,
           training_content(*)
         `)
-        .eq('user_id', user.id);
+        .eq('user_id', userId);
 
       if (assignError) throw assignError;
 
@@ -179,7 +183,7 @@ export function useMyTraining() {
       const { data: completions, error: compError } = await supabase
         .from('training_completions')
         .select('*')
-        .eq('user_id', user.id);
+        .eq('user_id', userId);
 
       if (compError) throw compError;
 
@@ -230,7 +234,7 @@ export function useMyTraining() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [userId]);
 
   // Mark as complete
   const markComplete = async (
@@ -238,14 +242,13 @@ export function useMyTraining() {
     options?: { time_spent_minutes?: number; notes?: string }
   ): Promise<boolean> => {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('Not authenticated');
+      if (!userId) throw new Error('Not authenticated');
 
       const { error } = await supabase
         .from('training_completions')
         .insert({
           training_content_id: contentId,
-          user_id: user.id,
+          user_id: userId,
           time_spent_minutes: options?.time_spent_minutes,
           notes: options?.notes,
           acknowledged: true,

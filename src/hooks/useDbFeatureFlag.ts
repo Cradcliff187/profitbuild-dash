@@ -33,7 +33,15 @@ export function resolveFeatureFlag(
  *   `['db-feature-flag']` prefix so consumers refresh without a reload.
  * - Errors are destructured and thrown per Gotcha #16.
  */
-export function useDbFeatureFlag(flagName: string): { enabled: boolean; isLoading: boolean } {
+export function useDbFeatureFlag(
+  flagName: string,
+  /**
+   * `ask: false` skips the lookup and reports the flag as off — for a caller
+   * that would ignore the answer anyway (the sidebar's Crew Dispatch entry
+   * is admin/manager only, so a field worker's phone need not ask).
+   */
+  { ask = true }: { ask?: boolean } = {},
+): { enabled: boolean; isLoading: boolean } {
   const { user, loading: authLoading } = useAuth();
   const userId = user?.id;
 
@@ -59,7 +67,7 @@ export function useDbFeatureFlag(flagName: string): { enabled: boolean; isLoadin
 
       return resolveFeatureFlag(overrideRes.data, flagRes.data);
     },
-    enabled: !!userId,
+    enabled: !!userId && ask,
     staleTime: 60 * 1000,
     // AppLayout holds EVERY field-only user on the loader while this resolves
     // (the bounce decision needs it). The default retry policy (3 tries,
@@ -74,6 +82,6 @@ export function useDbFeatureFlag(flagName: string): { enabled: boolean; isLoadin
     // A disabled query (no user yet) reports isLoading=false in TanStack v5,
     // so fold auth bootstrap into the loading signal — consumers gating UI on
     // isLoading won't flash the flag-off state during startup.
-    isLoading: authLoading || query.isLoading,
+    isLoading: ask && (authLoading || query.isLoading),
   };
 }

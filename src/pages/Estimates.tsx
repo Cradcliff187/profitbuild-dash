@@ -300,59 +300,50 @@ const EstimatesPage = () => {
       // to true. A reload (pull-to-refresh, after a save/delete, coming back to
       // the app) therefore swaps the rows in place instead of replacing the
       // whole page with the loader and throwing away search, filters and tab.
-      const { data: estimatesData, error: estimatesError } = await supabase
-        .from("estimates")
-        .select(
-          `
+      // Two requests side by side (was three, one after another). The line
+      // items ride along inside each estimate: asked for separately with every
+      // estimate id in the address, the answer stopped at 1,000 rows (Gotcha
+      // #23), so on a long list the newest estimates showed no lines.
+      const [estimatesResult, quotesResult] = await Promise.all([
+        supabase
+          .from("estimates")
+          .select(
+            `
           *,
           projects!inner (
             project_number,
             project_name,
             client_name
-          )
+          ),
+          estimate_line_items (*)
         `,
-        )
-        .or(getProjectCategoryOrFilter(), { foreignTable: "projects" })
-        .order("created_at", { ascending: false });
+          )
+          .or(getProjectCategoryOrFilter(), { foreignTable: "projects" })
+          .order("created_at", { ascending: false })
+          .order("sort_order", { foreignTable: "estimate_line_items", ascending: true }),
+        supabase.from("quotes").select("id, estimate_id, total_amount, status"),
+      ]);
 
+      const { data: estimatesData, error: estimatesError } = estimatesResult;
       if (estimatesError) throw estimatesError;
-
-      const estimateIds = estimatesData?.map((est) => est.id) || [];
-      const { data: lineItemsData, error: lineItemsError } = await supabase
-        .from("estimate_line_items")
-        .select("*")
-        .in("estimate_id", estimateIds)
-        .order("sort_order");
-
-      if (lineItemsError) throw lineItemsError;
-
-      const { data: quotesData, error: quotesError } = await supabase
-        .from("quotes")
-        .select("id, estimate_id, total_amount, status");
-
+      const { data: quotesData, error: quotesError } = quotesResult;
       if (quotesError) throw quotesError;
 
-      const lineItemsByEstimate = (lineItemsData || []).reduce((acc: any, item: any) => {
-        if (!acc[item.estimate_id]) {
-          acc[item.estimate_id] = [];
-        }
-        acc[item.estimate_id].push({
-          id: item.id,
-          category: item.category,
-          description: item.description,
-          quantity: Number(item.quantity ?? 1),
-          pricePerUnit: Number(item.price_per_unit ?? 0),
-          total: Number(item.total ?? 0),
-          unit: item.unit,
-          sort_order: item.sort_order,
-          costPerUnit: Number(item.cost_per_unit ?? 0),
-          markupPercent: item.markup_percent,
-          markupAmount: item.markup_amount,
-          totalCost: Number(item.total_cost ?? 0),
-          totalMarkup: Number(item.total_markup ?? 0),
-        });
-        return acc;
-      }, {});
+      const toLineItem = (item: any) => ({
+        id: item.id,
+        category: item.category,
+        description: item.description,
+        quantity: Number(item.quantity ?? 1),
+        pricePerUnit: Number(item.price_per_unit ?? 0),
+        total: Number(item.total ?? 0),
+        unit: item.unit,
+        sort_order: item.sort_order,
+        costPerUnit: Number(item.cost_per_unit ?? 0),
+        markupPercent: item.markup_percent,
+        markupAmount: item.markup_amount,
+        totalCost: Number(item.total_cost ?? 0),
+        totalMarkup: Number(item.total_markup ?? 0),
+      });
 
       const quotesByEstimate = (quotesData || []).reduce((acc: any, quote: any) => {
         if (!acc[quote.estimate_id]) {
@@ -381,7 +372,7 @@ const EstimatesPage = () => {
           parent_estimate_id: est.parent_estimate_id || undefined,
           is_current_version: est.is_current_version ?? true,
           valid_for_days: est.valid_for_days || 30,
-          lineItems: lineItemsByEstimate[est.id] || [],
+          lineItems: (est.estimate_line_items || []).map(toLineItem),
           created_at: new Date(est.created_at),
           updated_at: new Date(est.updated_at),
           project_number: est.projects?.project_number,

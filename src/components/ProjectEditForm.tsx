@@ -1,3 +1,4 @@
+import { useBusyAction } from "@/hooks/useBusyAction";
 import { refreshProjectDependentData } from "@/lib/queryClient";
 import { useState, useEffect } from "react";
 import { Building2, Save, Mail, Phone, MapPin, Building } from "lucide-react";
@@ -139,7 +140,10 @@ export const ProjectEditForm = ({ project, onSave, onCancel }: ProjectEditFormPr
     return true;
   };
 
-  const handleSave = async () => {
+  // One tap, one action (Gotcha #89): the busy flag below is only set after a
+  // network check, so a quick second click used to start a second save.
+  const [handleSave] = useBusyAction(async () => saveOnce());
+  const saveOnce = async () => {
     if (!await validateForm()) return;
 
     setIsLoading(true);

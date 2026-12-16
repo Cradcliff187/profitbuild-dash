@@ -1,3 +1,4 @@
+import { useBusyAction } from "@/hooks/useBusyAction";
 import { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -59,7 +60,8 @@ export function PdfPreviewModal({
     };
   }, [pdfBlob, pdfUrl]);
 
-  const handleDownload = async () => {
+  const [handleDownload] = useBusyAction(async () => downloadOnce());
+  const downloadOnce = async () => {
     if (!objectUrl) return;
     
     try {
