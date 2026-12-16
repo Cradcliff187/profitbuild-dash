@@ -124,6 +124,9 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
   const isMobile = useIsMobile();
   const isEdit = !!initialQuote;
   const isViewMode = mode === 'view';
+  // Making a NEW quote: the phone layout lists every line so they can be ticked.
+  // Editing or viewing keeps listing only the quote's own lines.
+  const pickingLines = !isViewMode && !initialQuote;
   
   // Initialize selectedEstimate synchronously when editing
   const [selectedEstimate, setSelectedEstimate] = useState<Estimate | undefined>(() => {
@@ -968,12 +971,40 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
               
               {/* Line Items Header - desktop: full selection UI; mobile: minimal label only */}
               {isMobile ? (
-                <div className="mb-2">
-                  <h3 className="font-medium text-sm">Items in this quote</h3>
-                  <p className="text-xs text-muted-foreground">
-                    {selectedLineItemIds.length} {selectedLineItemIds.length === 1 ? "item" : "items"}
-                  </p>
-                </div>
+                pickingLines ? (
+                  // New quote on a phone: every line is listed so there is
+                  // something to tick (the list used to show ticked lines only,
+                  // which on a new quote is none).
+                  <div className="mb-2 flex items-end justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="font-medium text-sm">Line items</h3>
+                      <p className="text-xs text-muted-foreground">
+                        {!selectedPayee ? (
+                          <span className="text-orange-600">Select a vendor first to choose line items</span>
+                        ) : (
+                          `${selectedLineItemIds.length} of ${selectedEstimate.lineItems.length + changeOrderLineItems.length} selected`
+                        )}
+                      </p>
+                    </div>
+                    {selectedPayee && (
+                      <div className="flex shrink-0 gap-2">
+                        <Button variant="outline" size="sm" onClick={selectAllLineItems}>
+                          Select All
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={clearAllLineItems}>
+                          Clear
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="mb-2">
+                    <h3 className="font-medium text-sm">Items in this quote</h3>
+                    <p className="text-xs text-muted-foreground">
+                      {selectedLineItemIds.length} {selectedLineItemIds.length === 1 ? "item" : "items"}
+                    </p>
+                  </div>
+                )
               ) : (
                 <div className="flex items-center justify-between">
                   <div>
@@ -1015,7 +1046,7 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
               {isMobile ? (
                 <div className="space-y-2">
                   {selectedEstimate.lineItems
-                    .filter((item) => selectedLineItemIds.includes(item.id))
+                    .filter((item) => pickingLines || selectedLineItemIds.includes(item.id))
                     .map((item) => {
                     const isInternal = item.category === LineItemCategory.LABOR ||
                                       item.category === LineItemCategory.MANAGEMENT;
@@ -1040,7 +1071,8 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
                         )}
                       >
                         <CardContent className="p-3 space-y-2">
-                          <div className="flex items-start gap-2">
+                          {/* A label, so a tap anywhere on the row ticks the box. */}
+                          <label className={cn("flex items-start gap-2", !isViewMode && !isInternal && selectedPayee && "cursor-pointer")}>
                             {!isViewMode && (
                               <Checkbox
                                 checked={isSelected}
@@ -1068,7 +1100,7 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
                                 {item.description}
                               </p>
                             </div>
-                          </div>
+                          </label>
 
                           <div className="grid grid-cols-2 gap-2 pt-2 border-t text-xs">
                             <div>
@@ -1143,7 +1175,7 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
                         Change Order Items
                       </div>
                       {changeOrderLineItems
-                        .filter((item) => selectedLineItemIds.includes(item.id))
+                        .filter((item) => pickingLines || selectedLineItemIds.includes(item.id))
                         .map((item) => {
                         const isSelected = selectedLineItemIds.includes(item.id);
                         const quoteItem = lineItems.find(li => li.changeOrderLineItemId === item.id);
@@ -1164,7 +1196,7 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
                             )}
                           >
                             <CardContent className="p-3 space-y-2">
-                              <div className="flex items-start gap-2">
+                              <label className={cn("flex items-start gap-2", !isViewMode && selectedPayee && "cursor-pointer")}>
                                 {!isViewMode && (
                                   <Checkbox
                                     checked={isSelected}
@@ -1183,7 +1215,7 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
                                     {item.description}
                                   </p>
                                 </div>
-                              </div>
+                              </label>
 
                               <div className="grid grid-cols-2 gap-2 pt-2 border-t text-xs">
                                 <div>

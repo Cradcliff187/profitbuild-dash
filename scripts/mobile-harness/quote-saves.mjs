@@ -9,6 +9,9 @@
  * D10 New quote: ticking a second line item must not reset the cost already
  *     typed on the first one.
  *
+ * D15 On a phone a new quote lists every estimate line with a box to tick (it
+ *     used to list ticked lines only, so a new quote had nothing to tick).
+ *
  * Every request is answered by the fake; writes are swallowed.
  */
 import { openApp, fakeDb, USERS, PHONE, DESKTOP } from './harness.mjs';
@@ -221,6 +224,91 @@ for (const device of [PHONE, DESKTOP]) {
     check('D10 desktop: a line you untick and tick again starts from the estimate', reset === '4000', `cost is ${reset}`);
   }
   check('D10 desktop: ticking another line keeps the cost you typed', pass, detail);
+  await app.close();
+}
+
+// --- D15: a new quote can be made on a phone ---------------------------------
+{
+  const { db, project } = quoteDb();
+  const written = [];
+  const app = await openApp({
+    role: 'admin',
+    device: PHONE,
+    db,
+    path: `/projects/${project.id}/estimates/quotes/new`,
+    fake: {
+      overrides: async (call, route) => {
+        if (call.kind === 'table' && call.method !== 'GET' && call.method !== 'HEAD') {
+          written.push({ name: call.name, method: call.method, body: bodyOf(route.request()) });
+        }
+        return false;
+      },
+    },
+  });
+  const { page } = app;
+  page.on('dialog', (d) => d.accept());
+  await settle(page, 1500);
+
+  const vendorTrigger = page.getByRole('combobox').filter({ hasText: /Select vendor/ }).first();
+  let vendorPicked = false;
+  if ((await vendorTrigger.count()) > 0) {
+    await vendorTrigger.tap();
+    await page.waitForTimeout(400);
+    const option = page.locator('[cmdk-item]').first();
+    if ((await option.count()) > 0) {
+      await option.tap();
+      vendorPicked = true;
+      await page.waitForTimeout(500);
+    }
+  }
+  const lineBoxes = page.getByRole('checkbox');
+  const boxCount = await lineBoxes.count();
+  check('D15 phone: a new quote lists the estimate lines with a box to tick', vendorPicked && boxCount >= 3, `vendor picked: ${vendorPicked}; boxes: ${boxCount}`);
+
+  const create = page.getByRole('button', { name: /Create Quote/ });
+  const offAtStart = (await create.count()) > 0 && !(await create.first().isEnabled());
+  check('D15 phone: Create Quote is off until a line is ticked', offAtStart);
+
+  let saved = false;
+  let detail = '';
+  if (boxCount >= 3) {
+    // Tap the line's words, not the small box: the whole row is the target.
+    await page.getByText('Flooring install', { exact: true }).first().tap();
+    await page.waitForTimeout(300);
+    await page.getByText('Painting', { exact: true }).first().tap();
+    await page.waitForTimeout(400);
+    const counted = await page.getByText(/2 of 3 selected/).count();
+    check('D15 phone: tapping a row ticks it and the count follows', counted > 0, counted ? '2 of 3 selected' : 'count line not found');
+    const costs = page.locator('input[type="number"][placeholder="Enter vendor cost"]');
+    const costCount = await costs.count();
+    if (costCount >= 1) await costs.first().fill('3210');
+    await page.waitForTimeout(200);
+    const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+    check('D15 phone: the form does not run off the side of the screen', fits);
+    if ((await create.first().isEnabled())) {
+      await create.first().scrollIntoViewIfNeeded();
+      await create.first().tap();
+      await settle(page, 1500);
+    }
+    const quoteWrite = written.find((w) => w.name === 'quotes' && w.method === 'POST');
+    const lineWrite = written.find((w) => w.name === 'quote_line_items' && w.method === 'POST');
+    const lines = Array.isArray(lineWrite?.body) ? lineWrite.body : lineWrite?.body ? [lineWrite.body] : [];
+    saved = !!quoteWrite && lines.length === 2 && lines.some((l) => Number(l.cost_per_unit) === 3210);
+    detail = `quote written: ${quoteWrite ? 'yes' : 'no'}; lines written: ${lines.length}; costs: ${lines.map((l) => l.cost_per_unit).join(', ')}`;
+  }
+  check('D15 phone: Create Quote saves the quote with the two ticked lines', saved, detail);
+  await app.close();
+}
+
+// --- D15: editing a quote on a phone still lists only that quote's lines ------
+{
+  const { db, project, quote } = quoteDb();
+  const app = await openApp({ role: 'admin', device: PHONE, db, path: `/projects/${project.id}/estimates/quotes/${quote.id}/edit` });
+  const { page } = app;
+  await settle(page, 1500);
+  const shown = await page.getByText(/Flooring install|Flooring material|Painting/).count();
+  const header = await page.getByText('Items in this quote').count();
+  check('D15 phone: editing a quote still shows only its own lines', header > 0 && shown === 1, `header: ${header}; lines shown: ${shown}`);
   await app.close();
 }
 
