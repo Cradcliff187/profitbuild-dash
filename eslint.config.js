@@ -3,6 +3,7 @@ import globals from "globals";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
+import { noWindowLocationNavigation } from "./eslint-rules/in-app-navigation.js";
 
 export default tseslint.config(
   { ignores: ["dist"] },
@@ -25,6 +26,8 @@ export default tseslint.config(
         "varsIgnorePattern": "^_",
         "ignoreRestSiblings": true
       }],
+      // In-app links must use React Router, never window.location.
+      "no-restricted-syntax": noWindowLocationNavigation,
     },
   },
 );

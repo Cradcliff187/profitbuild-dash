@@ -127,10 +127,10 @@ const Projects = () => {
     // Include reporting financials (total_invoiced, total_expenses) for complete/cancelled display.
     // The Settings > Developer toggle adds the SYS-TEST sandbox project (category=system) alongside
     // normal construction projects so it can be clicked into for testing reactive UI flows.
-    const [projectsRes, estimatesRes, quotesRes, changeOrdersRes, financialsRes, coLineItemsRes] = await Promise.all([
+    const [projectsRes, estimatesRes, changeOrdersRes, financialsRes, coLineItemsRes] = await Promise.all([
       supabase.from('projects').select('*').or(getProjectCategoryOrFilter()).or('project_type.eq.construction_project,project_type.is.null').order('created_at', { ascending: false }),
       supabase.from('estimates').select('*, estimate_line_items(id, category)'),
-      supabase.from('quotes').select('*'),
+      // (removed: every quote was downloaded here and never read)
       // (dead-code removed: the `expenses` fetch was unused — see state declaration comment above)
       supabase.from('change_orders').select('project_id, client_amount, cost_impact, status').eq('status', 'approved'),
       supabase.rpc('get_profit_analysis_data', { status_filter: ['estimating', 'approved', 'in_progress', 'complete', 'on_hold', 'cancelled'] }),
@@ -139,7 +139,6 @@ const Projects = () => {
 
     if (projectsRes.error) throw projectsRes.error;
     if (estimatesRes.error) throw estimatesRes.error;
-    if (quotesRes.error) throw quotesRes.error;
     if (changeOrdersRes.error) throw changeOrdersRes.error;
     if (financialsRes.error) throw financialsRes.error;
 
@@ -286,7 +285,7 @@ const Projects = () => {
 
   const handleEdit = (project: Project) => {
     // Navigate to the dedicated edit page
-    window.location.href = `/projects/${project.id}/edit`;
+    navigate(`/projects/${project.id}/edit`);
   };
 
   // Click-through routing is role-aware. Field workers land on /schedule

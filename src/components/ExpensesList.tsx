@@ -1355,7 +1355,7 @@ export const ExpensesList = React.forwardRef<ExpensesListRef, ExpensesListProps>
             {row.project_id && (
               <>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => (window.location.href = `/projects/${row.project_id}`)}>
+                <DropdownMenuItem onClick={() => navigate(`/projects/${row.project_id}`)}>
                   <ExternalLink className="h-3 w-3 mr-2" />
                   View Project
                 </DropdownMenuItem>

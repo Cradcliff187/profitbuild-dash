@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from "react-router-dom";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -34,6 +35,7 @@ export const ExpenseAllocationSheet: React.FC<ExpenseAllocationSheetProps> = ({
   expenseId,
   onSuccess
 }) => {
+  const navigate = useNavigate();
 
   const [isLoading, setIsLoading] = useState(false);
   const [expense, setExpense] = useState<any>(null);
@@ -662,7 +664,7 @@ export const ExpenseAllocationSheet: React.FC<ExpenseAllocationSheetProps> = ({
                             variant="outline" 
                             size="sm"
                             onClick={() => {
-                              window.location.href = `/projects/${expense.project_id}`;
+                              navigate(`/projects/${expense.project_id}`);
                             }}
                           >
                             View Project

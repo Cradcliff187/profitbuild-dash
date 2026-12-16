@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { useHistoryState } from "@/hooks/useHistoryState";
 import { Building2, Edit, Trash2, Plus, Filter, DollarSign, TrendingUp, TrendingDown, Target, AlertTriangle, Calculator, Copy, MoreHorizontal, FileText, Info, Eye, ArrowUpDown, ChevronRight, Navigation } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -264,6 +265,7 @@ export const ProjectsList = ({
   const isMobile = useIsMobile();
   const { isFieldWorkerOnly } = useRoles();
   const { navigateToProjectDetail } = useSmartNavigation();
+  const navigate = useNavigate();
   const [deleteConfirmProjectId, setDeleteConfirmProjectId] = useState<string | null>(null);
   // Remembered per history entry so Back from a project keeps the chosen sort.
   const [sortBy, setSortBy] = useHistoryState<'status' | 'number' | 'value'>('projects.mobileSortBy', 'status');
@@ -526,7 +528,7 @@ export const ProjectsList = ({
               <Card 
                 key={project.id} 
                 className="compact-card hover:shadow-sm transition-shadow cursor-pointer"
-                onClick={() => window.location.href = `/projects/${project.id}`}
+                onClick={() => navigate(`/projects/${project.id}`)}
               >
                 <CardHeader className="p-3 pb-2">
                   <div className="flex items-start justify-between">
@@ -580,7 +582,7 @@ export const ProjectsList = ({
                           size="sm"
                           variant="default"
                           className="w-full h-button-compact"
-                          onClick={() => window.location.href = `/estimates?project=${project.id}`}
+                          onClick={(e) => { e.stopPropagation(); navigate(`/estimates?project=${project.id}`); }}
                         >
                           <Calculator className="h-3 w-3 mr-1" />
                           Create Estimate
@@ -592,7 +594,7 @@ export const ProjectsList = ({
                           size="sm"
                           variant="default"
                           className="w-full h-button-compact"
-                          onClick={() => window.location.href = `/projects/${project.id}`}
+                          onClick={(e) => { e.stopPropagation(); navigate(`/projects/${project.id}`); }}
                         >
                           <FileText className="h-3 w-3 mr-1" />
                           Details

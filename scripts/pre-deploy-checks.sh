@@ -20,6 +20,17 @@ if [ $? -ne 0 ]; then
 fi
 echo "✓ TypeScript compiles successfully"
 
+# Check 2b: In-app links must use React Router, never window.location
+# (a full reload wipes scroll position, filters and half-typed forms).
+# Rule + rationale: eslint-rules/in-app-navigation.js
+echo "→ Checking for window.location navigation..."
+npm run --silent lint:navigation
+if [ $? -ne 0 ]; then
+    echo "✗ window.location used for an in-app link — use useNavigate() or <Link>"
+    exit 1
+fi
+echo "✓ No full-reload links"
+
 # Check 3: No NEW imports of schedule components in existing code.
 # Known-good cross-boundary imports (each intentional, reviewed):
 #   1. ProjectDetailView    → FieldQuickActionBar   (Rule 14 — global mobile action bar)

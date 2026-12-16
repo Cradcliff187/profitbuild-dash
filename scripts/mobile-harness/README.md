@@ -35,6 +35,7 @@ If the dev server cannot bind IPv6 (some containers), start it with
 | `harness.mjs` | `openApp({ role, device, path })` — signs in a fake user, fakes Supabase (tables, RPCs, auth, storage, realtime), returns the page plus a log of every faked request. `drag()` — a real finger drag through Chromium's input pipeline (native scrolling and the page's touch handlers both run). `scrollState()`, `countCalls()`. |
 | `pull-to-refresh.mjs` | Findings 1, 2, 3, 6: finger scrolls the list, mid-list drag never refreshes, pull at the top does, rows stay on screen, the page does not shift, cancelled touch, expanded card, open menu, lock released. |
 | `back-keeps-place.mjs` | Finding 4: `[admin\|field] [projects\|estimates\|leads\|quotes\|expenses] [phone\|desktop]`. Sets a search (and the phone sort on Projects), scrolls down, opens a row, goes Back, and checks scroll, search and sort are where they were left; then checks a fresh visit from the menu starts clean. |
+| `no-full-reloads.mjs` | Findings 5, 7: Edit on a project card, Expenses > View Project and the desktop project row must not reload the app (a marker on `window` must survive); branding fetched once per load; Projects downloads no quotes. |
 
 ## Rules
 

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from "react-router-dom";
 import { Gantt, Task, ViewMode } from 'gantt-task-react';
 import 'gantt-task-react/dist/index.css';
 import { supabase } from '@/integrations/supabase/client';
@@ -33,6 +34,7 @@ export default function ProjectScheduleView({
   projectStartDate, 
   projectEndDate 
 }: ProjectScheduleViewProps) {
+  const navigate = useNavigate();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [scheduleTasks, setScheduleTasks] = useState<ScheduleTask[]>([]);
   const [selectedTask, setSelectedTask] = useState<ScheduleTask | null>(null);
@@ -673,7 +675,7 @@ export default function ProjectScheduleView({
         <p className="text-muted-foreground mb-4">
           This project needs an approved estimate before you can create a schedule.
         </p>
-        <Button onClick={() => window.location.href = `/estimates?project=${projectId}`}>
+        <Button onClick={() => navigate(`/estimates?project=${projectId}`)}>
           Create Estimate
         </Button>
       </Card>

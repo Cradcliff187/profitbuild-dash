@@ -20,23 +20,62 @@ export interface CompanyBranding {
   updated_at: string;
 }
 
-export async function getCompanyBranding(): Promise<CompanyBranding | null> {
+// --- Cache -----------------------------------------------------------------
+// Branding is one row that almost never changes, but it is asked for by the
+// app shell, the sidebar, the sign-in page and EVERY loading screen
+// (BrandedLoader mounts in ~50 places). Uncached, one page load made 8–9
+// identical requests and each new loader made another.
+//
+// - A successful result is kept for BRANDING_MAX_AGE_MS.
+// - Callers that ask while a request is in flight share that request.
+// - "No row" / an error is NOT kept, so the signed-out sign-in page (which may
+//   not be allowed to read the row) cannot poison the cache for the signed-in
+//   app that follows it.
+export const BRANDING_MAX_AGE_MS = 10 * 60 * 1000;
+
+let cached: { value: CompanyBranding; at: number } | null = null;
+let inFlight: Promise<CompanyBranding | null> | null = null;
+
+/** Forget the cached branding (after an edit, and in tests). */
+export function clearCompanyBrandingCache(): void {
+  cached = null;
+  inFlight = null;
+}
+
+async function fetchCompanyBranding(): Promise<CompanyBranding | null> {
   try {
     const { data, error } = await supabase
       .from('company_branding_settings')
       .select('*')
       .maybeSingle();
-    
+
     if (error) {
       console.error('Error fetching company branding:', error);
       return null;
     }
-    
+
     return data;
   } catch (error) {
     console.error('Exception fetching company branding:', error);
     return null;
   }
+}
+
+export async function getCompanyBranding(): Promise<CompanyBranding | null> {
+  if (cached && Date.now() - cached.at < BRANDING_MAX_AGE_MS) return cached.value;
+  if (inFlight) return inFlight;
+
+  const request = fetchCompanyBranding()
+    .then((value) => {
+      // Only keep it if nothing cleared the cache while we were waiting.
+      if (value && inFlight === request) cached = { value, at: Date.now() };
+      return value;
+    })
+    .finally(() => {
+      if (inFlight === request) inFlight = null;
+    });
+  inFlight = request;
+  return request;
 }
 
 export async function updateCompanyBranding(
@@ -46,7 +85,8 @@ export async function updateCompanyBranding(
     .from('company_branding_settings')
     .update(branding)
     .eq('id', branding.id);
-  
+
+  if (!error) clearCompanyBrandingCache();
   return { error };
 }
 
