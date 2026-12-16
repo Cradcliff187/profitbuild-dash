@@ -1325,7 +1325,7 @@ export const ProjectsTableView = ({
         {/* Flat table structure */}
         <Card className="overflow-hidden">
           <CardContent className="p-0">
-            <div className="overflow-auto" style={{ maxHeight: 'calc(100vh - 400px)' }}>
+            <div data-scroll-restore="projects-table" className="overflow-auto" style={{ maxHeight: 'calc(100vh - 400px)' }}>
               <Table>
                 <TableHeader className="sticky top-0 bg-muted z-20 border-b">
                   <TableRow className="h-8">

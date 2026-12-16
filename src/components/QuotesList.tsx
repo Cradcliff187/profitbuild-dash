@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useHistoryState } from "@/hooks/useHistoryState";
 import { Eye, FileText, Trash2, ArrowUpDown, Edit, ChevronDown, Plus, Files, BarChart3 } from "lucide-react";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
@@ -41,8 +42,9 @@ interface QuotesListProps {
 
 export const QuotesList = ({ quotes, estimates, onEdit, onView, onDelete, onCompare, onExpire, onCreateNew, onRefresh }: QuotesListProps) => {
   const isMobile = useIsMobile();
-  const [sortBy, setSortBy] = useState<'date' | 'project' | 'total'>('date');
-  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  // Remembered per history entry so Back from a quote keeps the chosen sort.
+  const [sortBy, setSortBy] = useHistoryState<'date' | 'project' | 'total'>('quotes.sortBy', 'date');
+  const [sortOrder, setSortOrder] = useHistoryState<'asc' | 'desc'>('quotes.sortOrder', 'desc');
   const [duplicateModalOpen, setDuplicateModalOpen] = useState(false);
   const [quoteToDuplicate, setQuoteToDuplicate] = useState<Quote | null>(null);
 

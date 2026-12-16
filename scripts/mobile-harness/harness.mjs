@@ -320,6 +320,44 @@ export function fakeDb({ projects: projectCount = 60, user = USERS.admin, flags 
     };
   });
 
+  // Leads (branch_bids) — enough rows to scroll, shaped like the list query's embeds.
+  const STAGES = ['new', 'talking', 'site_walk', 'estimate_requested'];
+  const SOURCES = ['website_form', 'referral', 'phone_call', 'repeat_client'];
+  const leads = Array.from({ length: 45 }, (_, i) => {
+    const client = clients[i % clients.length];
+    return {
+      id: uuid('1ead1ead-', i + 1),
+      name: `Harness Lead ${i + 1}`,
+      description: `Tenant fit-out enquiry ${i + 1}`,
+      client_id: client.id,
+      address: `${200 + i} Lead Street, Cincinnati, OH`,
+      project_type: 'construction_project',
+      job_type: null,
+      project_id: null,
+      source: SOURCES[i % SOURCES.length],
+      source_detail: null,
+      stage: STAGES[i % STAGES.length],
+      closed_reason: null,
+      closed_at: null,
+      closed_by: null,
+      contact_id: null,
+      owner_user_id: user.id,
+      next_step: `Call back about lead ${i + 1}`,
+      next_step_due: dayStr(-((i % 9) - 3)),
+      size_band: '25k_100k',
+      last_contact_at: `${dayStr(i % 20)}T15:00:00+00:00`,
+      estimate_id: null,
+      created_by: user.id,
+      created_at: `${dayStr(i)}T12:00:00+00:00`,
+      updated_at: `${dayStr(i)}T12:00:00+00:00`,
+      deleted_at: null,
+      clients: { id: client.id, client_name: client.client_name, company_name: client.company_name ?? null, email: null, phone: null },
+      projects: null,
+      contacts: null,
+      branch_bid_projects: [],
+    };
+  });
+
   const featureFlags = Object.entries({
     field_worker_v2: true,
     crew_dispatch_board: true,
@@ -371,6 +409,7 @@ export function fakeDb({ projects: projectCount = 60, user = USERS.admin, flags 
       payees,
       expenses: timeEntries,
       expenses_search: expensesSearch,
+      branch_bids: leads,
     },
     rpc: {
       get_time_entry_workers: () => [{ id: selfPayee.id, payee_name: selfPayee.payee_name, is_internal: true, is_active: true }],

@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from "react";
+import { useHistoryState } from "@/hooks/useHistoryState";
+import { useKeepListScroll } from "@/hooks/useScrollToTopOnNavigate";
 import { useSearchParams } from "react-router-dom";
 import { EstimatesCardView } from "@/components/EstimatesCardView";
 import { EstimatesTableView } from "@/components/EstimatesTableView";
@@ -34,7 +36,9 @@ const EstimatesPage = () => {
   const [projects, setProjects] = useState<Array<{ id: string; project_name: string; project_number: string }>>([]);
   const [showExportModal, setShowExportModal] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [searchFilters, setSearchFilters] = useState<SearchFilters>({
+  // Remembered per history entry so coming Back to this list (from a project's
+  // estimate page, say) brings the search and filters back with it.
+  const [searchFilters, setSearchFilters, filtersRestored] = useHistoryState<SearchFilters>("estimates.filters", {
     searchText: "",
     status: [],
     projectType: "",
@@ -52,6 +56,10 @@ const EstimatesPage = () => {
   const [analyticsTimeframe, setAnalyticsTimeframe] = useState<'30' | '90' | '365' | 'all'>('all');
 
   // Get preselected project ID from URL params
+  // View / edit / create replace the list without a route change, so the
+  // router cannot keep the list's scroll position — this does.
+  useKeepListScroll(viewMode === "list");
+
   const preselectedProjectId = searchParams.get("projectId");
   const createParam = searchParams.get("create");
   const preselectedProjectType = createParam === "work_order" ? "work_order" : undefined;
@@ -74,6 +82,8 @@ const EstimatesPage = () => {
   }, [searchParams]);
 
   useEffect(() => {
+    // Back to this page: the remembered filters win over the ?status= default.
+    if (filtersRestored) return;
     const statusParam = searchParams.get("status");
     if (
       statusParam &&

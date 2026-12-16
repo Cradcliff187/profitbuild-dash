@@ -72,7 +72,8 @@ export const ProjectDetailView = () => {
   // ProjectDetailView owns its own scroll container (h-full + inner overflow-auto),
   // so AppLayout's reset can't reach it — reset the inner scroller here too.
   const innerScrollRef = useRef<HTMLDivElement | null>(null);
-  useScrollToTopOnNavigate(innerScrollRef);
+  // AppLayout's instance owns the window; this one owns the project scroller.
+  useScrollToTopOnNavigate(innerScrollRef, { id: 'project', includeWindow: false });
   const queryClient = useQueryClient();
   const isMobile = useIsMobile();
   const { isFieldWorker, isFieldWorkerOnly } = useRoles();
