@@ -43,12 +43,30 @@ interface ProjectDataPayload {
 
 const projectDataQueryKey = (projectId: string) => ["project-data", projectId] as const;
 
-export function useProjectData(projectId: string | undefined): UseProjectDataReturn {
+interface UseProjectDataOptions {
+  /**
+   * Load the office side of the project: estimates with every line, quotes,
+   * expenses, change orders, the pending counts and the financials lookup.
+   * A field-only user's screens show none of it, so ProjectDetailView passes
+   * `false` for them and only the project row is fetched (1 request, not 12).
+   * Default true.
+   */
+  officeData?: boolean;
+}
+
+export function useProjectData(
+  projectId: string | undefined,
+  { officeData = true }: UseProjectDataOptions = {},
+): UseProjectDataReturn {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const query = useQuery<ProjectDataPayload>({
-    queryKey: projectId ? projectDataQueryKey(projectId) : ["project-data", "none"],
+    // The mode is part of the key so the two shapes never share a cache entry.
+    // Invalidating ["project-data", projectId] still matches both.
+    queryKey: projectId
+      ? [...projectDataQueryKey(projectId), officeData ? "office" : "field"]
+      : ["project-data", "none"],
     enabled: !!projectId,
     staleTime: 30 * 1000,
     refetchOnWindowFocus: true,
@@ -76,6 +94,37 @@ export function useProjectData(projectId: string | undefined): UseProjectDataRet
         throw projectError;
       }
 
+      // Format the project data
+      const formattedProject: Project = {
+        ...projectData,
+        created_at: new Date(projectData.created_at),
+        updated_at: new Date(projectData.updated_at),
+        start_date: projectData.start_date ? new Date(projectData.start_date) : undefined,
+        end_date: projectData.end_date ? new Date(projectData.end_date) : undefined,
+      };
+
+      // Field-only users: their screens read the project and nothing else from
+      // here (the job hub has its own task, photo, document and note queries).
+      if (!officeData) {
+        return {
+          project: {
+            ...formattedProject,
+            changeOrderRevenue: 0,
+            changeOrderCosts: 0,
+            total_invoiced: 0,
+            total_expenses: 0,
+          } as unknown as ProjectWithFinancials,
+          estimates: [],
+          quotes: [],
+          expenses: [],
+          changeOrders: [],
+          pendingTimeEntries: 0,
+          pendingReceipts: 0,
+          mediaCounts: { photos: 0, videos: 0 },
+          documentCount: 0,
+        };
+      }
+
       // Load related data
       const [
         { data: estimatesData },
@@ -86,6 +135,7 @@ export function useProjectData(projectId: string | undefined): UseProjectDataRet
         pendingReceiptsData,
         { data: mediaData },
         documentsData,
+        { data: financials },
       ] = await Promise.all([
         supabase
           .from("estimates")
@@ -162,23 +212,15 @@ export function useProjectData(projectId: string | undefined): UseProjectDataRet
           .eq("approval_status", "pending"),
         supabase.from("project_media").select("file_type").eq("project_id", id),
         supabase.from("project_documents").select("id", { count: "exact", head: true }).eq("project_id", id),
+        // Reporting financials for this project (total_invoiced, total_expenses).
+        // It only needs the project's status, so it runs alongside the rest
+        // instead of after them (one round trip less on every project page).
+        supabase.rpc("get_profit_analysis_data", {
+          status_filter: [projectData.status],
+        }),
       ]);
 
-      // Fetch reporting financials for this project (total_invoiced, total_expenses)
-      const { data: financials } = await supabase.rpc("get_profit_analysis_data", {
-        status_filter: [projectData.status],
-      });
-
       const projectFinancials = (financials || []).find((f: any) => f.id === id);
-
-      // Format the project data
-      const formattedProject: Project = {
-        ...projectData,
-        created_at: new Date(projectData.created_at),
-        updated_at: new Date(projectData.updated_at),
-        start_date: projectData.start_date ? new Date(projectData.start_date) : undefined,
-        end_date: projectData.end_date ? new Date(projectData.end_date) : undefined,
-      };
 
       // Format estimates with line items
       const formattedEstimates = (estimatesData || []).map((estimate: any) => {

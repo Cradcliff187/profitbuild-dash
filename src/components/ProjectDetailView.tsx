@@ -95,7 +95,11 @@ export const ProjectDetailView = () => {
     isLoading,
     loadProjectData,
     handleSaveQuote,
-  } = useProjectData(projectId);
+  } = useProjectData(projectId, {
+    // A field-only user's project screens show the job, not its money: skip
+    // the estimates, quotes, expenses, change orders and financials entirely.
+    officeData: !isFieldWorkerOnly,
+  });
 
   const [projectOptions, setProjectOptions] = useState<Array<{ id: string; project_number: string | null; project_name: string | null; client_name: string | null }>>([]);
   const [projectSwitcherOpen, setProjectSwitcherOpen] = useState(false);
