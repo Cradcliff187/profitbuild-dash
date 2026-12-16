@@ -27,12 +27,42 @@ import { supabase } from "@/integrations/supabase/client";
  * every user read their own linkage; the result is typically 0–2 rows.
  */
 export async function fetchMyPayeeIds(userId: string): Promise<string[]> {
-  const { data, error } = await supabase
-    .from("payees")
-    .select("id")
-    .eq("user_id", userId);
-  if (error) throw error;
-  return (data ?? []).map((p) => p.id);
+  // The Time tab and the Today page each run several queries that all need this
+  // same answer first. Uncached, that was four identical requests per visit,
+  // each one in front of the real query. The answer is remembered for a minute
+  // and callers that ask at the same moment share one request. A failed lookup
+  // is never remembered.
+  const hit = payeeIdCache.get(userId);
+  if (hit && Date.now() - hit.at < PAYEE_IDS_MAX_AGE_MS) return hit.ids;
+  const pending = payeeIdInFlight.get(userId);
+  if (pending) return pending;
+
+  const request = (async () => {
+    const { data, error } = await supabase
+      .from("payees")
+      .select("id")
+      .eq("user_id", userId);
+    if (error) throw error;
+    const ids = (data ?? []).map((p) => p.id);
+    payeeIdCache.set(userId, { at: Date.now(), ids });
+    return ids;
+  })();
+  payeeIdInFlight.set(userId, request);
+  try {
+    return await request;
+  } finally {
+    payeeIdInFlight.delete(userId);
+  }
+}
+
+const PAYEE_IDS_MAX_AGE_MS = 60_000;
+const payeeIdCache = new Map<string, { at: number; ids: string[] }>();
+const payeeIdInFlight = new Map<string, Promise<string[]>>();
+
+/** For tests, and for any screen that changes which payee a user is linked to. */
+export function clearMyPayeeIdsCache(): void {
+  payeeIdCache.clear();
+  payeeIdInFlight.clear();
 }
 
 /**

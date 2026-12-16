@@ -81,7 +81,7 @@ export function NoteComposer({
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const { addNoteAsync, uploadAttachment } = useProjectNotes(projectId);
+  const { addNoteAsync, uploadAttachment } = useProjectNotes(projectId, { loadNotes: false });
   const { data: mentionableUsers } = useMentionableUsers();
   const { capturePhoto, isCapturing: isCapturingPhoto } = useCameraCapture();
   const { startRecording, isRecording: isCapturingVideo } = useVideoCapture();

@@ -69,6 +69,17 @@ const toListItem = (entry: FieldTimeEntry): TimeEntryListItem =>
     project_name: entry.project?.project_name ?? "",
   }) as unknown as TimeEntryListItem;
 
+
+/** Returns `prev` when `next` holds the same data, so React skips the re-render. */
+function keepIfSame<T>(prev: T, next: T): T {
+  if (prev === next) return prev;
+  try {
+    return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+  } catch {
+    return next;
+  }
+}
+
 const TimeEntriesPage = () => {
   const isMobile = useIsMobile();
   const { user } = useAuth();
@@ -167,7 +178,6 @@ const TimeEntriesPage = () => {
   const {
     entries: timeEntries,
     loading,
-    statistics,
     totalCount,
     refetch: refreshTimeEntries,
   } = useTimeEntries(debouncedFilters, pageSize, currentPage);
@@ -307,10 +317,14 @@ const TimeEntriesPage = () => {
     if (activeTab === "receipts" && receiptsManagementRef.current) {
       const interval = setInterval(() => {
         if (receiptsManagementRef.current) {
+          // keepIfSame: the child hands back fresh objects on every render, so
+          // a plain set here re-rendered this page, which re-rendered the
+          // child, which made new objects for the next tick — the Receipts tab
+          // re-rendered twice a second for as long as it was open.
           const stats = receiptsManagementRef.current.getStatistics();
-          setReceiptStatistics(stats);
+          setReceiptStatistics((prev) => keepIfSame(prev, stats));
           const filters = receiptsManagementRef.current.getFilters();
-          setReceiptFilters(filters);
+          setReceiptFilters((prev) => keepIfSame(prev, filters));
           
           // Also sync payees and projects periodically
           const payees = receiptsManagementRef.current.getPayees();
@@ -318,14 +332,14 @@ const TimeEntriesPage = () => {
           
           // Only update if we have data (don't overwrite with empty arrays)
           if (payees.length > 0) {
-            setReceiptPayees(payees);
+            setReceiptPayees((prev) => keepIfSame(prev, payees));
           }
           if (projects.length > 0) {
-            setReceiptProjects(projects);
+            setReceiptProjects((prev) => keepIfSame(prev, projects));
           }
           const submitters = receiptsManagementRef.current.getSubmitters();
           if (submitters.length > 0) {
-            setReceiptSubmitters(submitters);
+            setReceiptSubmitters((prev) => keepIfSame(prev, submitters));
           }
           
           const count = receiptsManagementRef.current.getFilteredCount();
