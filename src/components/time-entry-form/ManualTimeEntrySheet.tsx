@@ -1,4 +1,5 @@
-import { useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import {
   Sheet,
@@ -10,6 +11,18 @@ import {
 import { Button } from '@/components/ui/button';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { ManualTimeEntryForm } from './ManualTimeEntryForm';
+import { NoteRequiredDialog } from './NoteRequiredDialog';
+import {
+  loadNoteRuleProject,
+  readNoteRuleProject,
+  useTimeEntryNoteFlag,
+} from '@/hooks/useTimeEntryNoteRule';
+import {
+  getNoteRequirement,
+  hasNote,
+  noteRuleJobLabel,
+  type NoteRequirementReason,
+} from '@/utils/timeEntryNoteRule';
 import type {
   TimeEntryFormData,
   TimeEntryFormInitialValues,
@@ -71,7 +84,29 @@ export function ManualTimeEntrySheet({
   // read stale `busy` state, but the ref flips synchronously on the first tap.
   const busyRef = useRef(false);
 
-  const handleSave = useCallback(async () => {
+  // Rule 50: a time entry on a work order (or a named job) needs a note. The
+  // flag is only asked for while the sheet is open — callers keep this sheet
+  // mounted, closed, on the page (Gotcha #90a).
+  const queryClient = useQueryClient();
+  const noteFlagOn = useTimeEntryNoteFlag({ ask: open });
+  const setFormNotesRef = useRef<(value: string) => void>(() => {});
+  const [notePrompt, setNotePrompt] = useState<{
+    data: TimeEntryFormData;
+    reason: NoteRequirementReason;
+    jobLabel: string;
+  } | null>(null);
+  // What the pop-up shows. Held past close so its words don't change while it
+  // fades out.
+  const shownPromptRef = useRef(notePrompt);
+  if (notePrompt) shownPromptRef.current = notePrompt;
+  const shownPrompt = notePrompt ?? shownPromptRef.current;
+
+  // The sheet was closed from outside: the question goes with it.
+  useEffect(() => {
+    if (!open) setNotePrompt(null);
+  }, [open]);
+
+  const runSave = useCallback(async (data: TimeEntryFormData) => {
     if (busyRef.current) return;
     busyRef.current = true;
     // Blur first so the iOS keyboard/dictation session tears down before the
@@ -79,7 +114,6 @@ export function ManualTimeEntrySheet({
     (document.activeElement as HTMLElement | null)?.blur?.();
     setBusy('save');
     try {
-      const data = getFormDataRef.current();
       const ok = await onSave(data);
       if (ok === true) onOpenChange(false);
     } finally {
@@ -87,6 +121,66 @@ export function ManualTimeEntrySheet({
       setBusy(null);
     }
   }, [onSave, onOpenChange]);
+
+  const handleSave = useCallback(async () => {
+    if (busyRef.current) return;
+    const data = getFormDataRef.current();
+
+    // Ask for the note LAST: only once the checks every caller runs first
+    // (worker, project, date, hours in range) would pass. Otherwise the save
+    // goes ahead and the caller says what is missing, as it always has.
+    const otherwiseComplete =
+      !!data.workerId &&
+      !!data.projectId &&
+      !!data.date &&
+      data.hours >= 0.25 &&
+      data.hours <= 24;
+
+    if (noteFlagOn && otherwiseComplete && !hasNote(data.notes)) {
+      // The form loaded this job when it was picked, so this is normally a
+      // cache read and the pop-up opens in the same tick as the tap (iOS only
+      // raises the keyboard for a focus made inside the tap).
+      let project = readNoteRuleProject(queryClient, data.projectId);
+      if (project === undefined) {
+        busyRef.current = true;
+        setBusy('save');
+        try {
+          project = await loadNoteRuleProject(queryClient, data.projectId);
+        } catch {
+          // Could not find out. Don't hold the worker's time hostage to a
+          // lookup: carry on, and the save reports its own failure if the
+          // connection is down.
+          project = null;
+        } finally {
+          busyRef.current = false;
+          setBusy(null);
+        }
+      }
+      const reason = getNoteRequirement(project, true);
+      if (reason) {
+        setNotePrompt({ data, reason, jobLabel: noteRuleJobLabel(project) });
+        return;
+      }
+    }
+
+    await runSave(data);
+  }, [noteFlagOn, queryClient, runSave]);
+
+  const handleNoteSubmit = useCallback((note: string) => {
+    const pending = notePrompt;
+    if (!pending) return;
+    setNotePrompt(null);
+    // Into the form's own notes box too: if the save now fails (overlap,
+    // no signal) the sheet stays open and the words must still be there.
+    setFormNotesRef.current(note);
+    void runSave({ ...pending.data, notes: note });
+  }, [notePrompt, runSave]);
+
+  const handleNoteBack = useCallback((typed: string) => {
+    setNotePrompt(null);
+    // Keep a half-typed note: it lands in the form's notes box.
+    if (hasNote(typed)) setFormNotesRef.current(typed.trim());
+  }, []);
 
   const handleDelete = useCallback(async () => {
     if (!onDelete || busyRef.current) return;
@@ -108,6 +202,7 @@ export function ManualTimeEntrySheet({
   }, [onCancel, onOpenChange]);
 
   return (
+    <>
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         className={cn(
@@ -117,6 +212,11 @@ export function ManualTimeEntrySheet({
             : 'w-full sm:max-w-[500px]'
         )}
         side={isMobile ? 'bottom' : 'right'}
+        onInteractOutside={(event) => {
+          // The note pop-up sits outside this sheet in the page. A tap or a
+          // focus inside it must never count as "left the sheet".
+          if (notePrompt) event.preventDefault();
+        }}
       >
         <SheetHeader className="space-y-1 px-6 pt-6 pb-4 border-b">
           <SheetTitle>{title}</SheetTitle>
@@ -137,6 +237,9 @@ export function ManualTimeEntrySheet({
             restrictToCurrentUser={restrictToCurrentUser}
             onFormDataReady={(getData) => {
               getFormDataRef.current = getData;
+            }}
+            onNotesSetterReady={(setNotes) => {
+              setFormNotesRef.current = setNotes;
             }}
           />
         </div>
@@ -192,5 +295,13 @@ export function ManualTimeEntrySheet({
         </footer>
       </SheetContent>
     </Sheet>
+    <NoteRequiredDialog
+      open={notePrompt !== null}
+      reason={shownPrompt?.reason ?? 'work_order'}
+      jobLabel={shownPrompt?.jobLabel ?? ''}
+      onSubmit={handleNoteSubmit}
+      onBack={handleNoteBack}
+    />
+    </>
   );
 }

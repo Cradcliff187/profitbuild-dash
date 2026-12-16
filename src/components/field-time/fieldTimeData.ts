@@ -62,7 +62,12 @@ export interface FieldTimeEntry {
   /** Gross Hours (total shift duration). */
   gross_hours: number | null;
   created_at: string | null;
-  project: { project_number: string; project_name: string } | null;
+  /** `project_type` feeds the required-note rule (Rule 50) on the copy sheet. */
+  project: {
+    project_number: string;
+    project_name: string;
+    project_type?: string | null;
+  } | null;
 }
 
 export const ENTRY_SELECT = `
@@ -84,11 +89,11 @@ export const ENTRY_SELECT = `
   hours,
   gross_hours,
   created_at,
-  projects(project_number, project_name)
+  projects(project_number, project_name, project_type)
 `;
 
 interface RawEntryRow extends Omit<FieldTimeEntry, "project"> {
-  projects: { project_number: string; project_name: string } | null;
+  projects: FieldTimeEntry["project"];
 }
 
 function mapEntryRows(rows: unknown): FieldTimeEntry[] {
