@@ -86,8 +86,8 @@ const SCREENS = {
     },
   },
   estimates: {
-    // List -> View is a swap inside the page (no route change), so "Back" here
-    // is the form's own Close button, not the browser's.
+    // View is its own address (/estimates/:id), so Back is the real Back.
+    // The form's own Close button is covered by estimates-urls.mjs.
     path: '/estimates',
     search: 'Harness',
     scrollTo: 4000,
@@ -109,16 +109,11 @@ const SCREENS = {
       await page.getByRole('menuitem', { name: 'View' }).tap();
       return 'card menu > View';
     },
-    left: (url, page) => page.evaluate(() => /View Estimate|Close/.test(document.querySelector('main main')?.textContent || '') && !document.querySelector('main main button.mobile-list-card-action')),
+    left: (url) => /\/estimates\/[0-9a-f-]{30,}/.test(url),
     // The detail view must open at its top, not wherever the list was.
     async onDetail(page, check) {
       const y = await page.evaluate(() => window.scrollY);
       check('detail view opens at the top', y <= 5, `scrollY=${y}px`);
-    },
-    async back(page) {
-      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-      await page.waitForTimeout(300);
-      await page.getByRole('button', { name: 'Close' }).last().tap();
     },
   },
   leads: {

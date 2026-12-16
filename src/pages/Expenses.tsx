@@ -3,6 +3,7 @@ import { Plus, Upload, BarChart3, List, Clock, FileDown, Receipt, DollarSign, Re
 import { PageHeader } from "@/components/ui/page-header";
 import { MobilePageWrapper } from "@/components/ui/mobile-page-wrapper";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { useKeepVisitedTabs } from "@/hooks/useKeepVisitedTabs";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MobileTabSelector } from "@/components/ui/mobile-tab-selector";
@@ -62,6 +63,9 @@ const Expenses = () => {
       { replace: true }
     );
   };
+  // A tab keeps its search, filters and loaded rows after a look at another
+  // tab: once opened it stays mounted, hidden.
+  const keepTab = useKeepVisitedTabs(viewMode);
   const [selectedExpense, setSelectedExpense] = useState<Expense | undefined>();
   const [selectedRevenue, setSelectedRevenue] = useState<ProjectRevenue | undefined>();
   const [expenseFormOpen, setExpenseFormOpen] = useState(false);
@@ -576,11 +580,11 @@ const Expenses = () => {
             )}
           </div>
 
-          <TabsContent value="overview">
+          <TabsContent value="overview" {...keepTab("overview")}>
             <ExpenseDashboard />
           </TabsContent>
 
-          <TabsContent value="list">
+          <TabsContent value="list" {...keepTab("list")}>
             {/* No `expenses` prop — ExpensesList self-fetches via useExpensesQuery
                 (public.expenses_search view, server-side filter + pagination).
                 Fixes the silent row-drop bug caused by the PostgREST 1000-row cap. */}
@@ -596,7 +600,7 @@ const Expenses = () => {
             />
           </TabsContent>
 
-          <TabsContent value="invoices">
+          <TabsContent value="invoices" {...keepTab("invoices")}>
             <RevenuesList
               revenues={revenues}
               onEdit={handleEditRevenue}
@@ -609,7 +613,7 @@ const Expenses = () => {
             />
           </TabsContent>
 
-          <TabsContent value="import-history">
+          <TabsContent value="import-history" {...keepTab("import-history")}>
             <ImportHistory />
           </TabsContent>
         </Tabs>

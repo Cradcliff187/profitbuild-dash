@@ -93,6 +93,11 @@ const getPageTitle = (pathname: string): string => {
   if (path.startsWith('/leads/') || path.startsWith('/branch-bids/')) {
     return 'Lead Details';
   }
+  // /estimates/new, /estimates/:id, /estimates/:id/edit — the same page as the
+  // list, so the phone header keeps saying Estimates.
+  if (path.startsWith('/estimates/')) {
+    return 'Estimates';
+  }
   
   // Default fallback
   return 'RCG Work';

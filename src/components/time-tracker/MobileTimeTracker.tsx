@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Clock, Edit2, Calendar, AlertTriangle, Camera, BarChart3, CheckSquare } from 'lucide-react';
+import { KeepMounted } from '@/components/KeepMounted';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -413,7 +414,10 @@ export const MobileTimeTracker: React.FC = () => {
         </div>
       </div>
 
-      {view === 'entries' && (
+      {/* Both views stay mounted (hidden) once opened, so a look at the other
+          one does not reset the receipt search, the filter or the week you
+          were browsing. */}
+      <KeepMounted active={view === 'entries'}>
         <div className="space-y-3">
           {/* Date Range Toggle */}
           <div className="bg-card shadow-sm border-b p-2 sticky top-[57px] z-10">
@@ -589,14 +593,12 @@ export const MobileTimeTracker: React.FC = () => {
             </div>
           )}
         </div>
-      )}
+      </KeepMounted>
 
       {/* Receipts View */}
-      {view === 'receipts' && (
-        <div className="w-full max-w-full overflow-x-hidden">
-          <ReceiptsList />
-        </div>
-      )}
+      <KeepMounted active={view === 'receipts'} className="w-full max-w-full overflow-x-hidden">
+        <ReceiptsList />
+      </KeepMounted>
 
       {/* Edit Time Entry Dialog */}
       <EditTimeEntryDialog

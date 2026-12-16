@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useHistoryState } from "@/hooks/useHistoryState";
-import { useKeepListScroll } from "@/hooks/useScrollToTopOnNavigate";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { EstimatesCardView } from "@/components/EstimatesCardView";
 import { EstimatesTableView } from "@/components/EstimatesTableView";
 import { EstimateForm } from "@/components/EstimateForm";
@@ -29,8 +28,21 @@ const EstimatesPage = () => {
   const isMobile = useIsMobile();
   const [estimates, setEstimates] = useState<Estimate[]>([]);
   const [filteredEstimates, setFilteredEstimates] = useState<Estimate[]>([]);
-  const [viewMode, setViewMode] = useState<ViewMode>("list");
-  const [selectedEstimate, setSelectedEstimate] = useState<Estimate | undefined>();
+  // The view comes from the address (this page is mounted on four routes —
+  // see App.tsx): /estimates is the list, /estimates/new the blank form,
+  // /estimates/:id View and /estimates/:id/edit Edit. Opening an estimate is
+  // therefore a real page change, so the phone's Back gesture returns to the
+  // list (it used to leave Estimates) and the router keeps the list's place.
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { estimateId } = useParams<{ estimateId?: string }>();
+  const viewMode: ViewMode = estimateId
+    ? location.pathname.endsWith("/edit")
+      ? "edit"
+      : "view"
+    : location.pathname === "/estimates/new"
+      ? "create"
+      : "list";
   const [searchParams, setSearchParams] = useSearchParams();
   const [clients, setClients] = useState<Array<{ id: string; client_name: string }>>([]);
   const [projects, setProjects] = useState<Array<{ id: string; project_name: string; project_number: string }>>([]);
@@ -55,10 +67,18 @@ const EstimatesPage = () => {
   );
   const [analyticsTimeframe, setAnalyticsTimeframe] = useState<'30' | '90' | '365' | 'all'>('all');
 
+  // The estimate the address names. Held as a snapshot per id — the same
+  // object for as long as the form is open — because the list is reloaded in
+  // the background (after a save, on return to the app) and a fresh object
+  // must not re-seed a form someone is typing in (Gotcha #87).
+  const openEstimateRef = useRef<Estimate | undefined>();
+  if (!estimateId) openEstimateRef.current = undefined;
+  else if (openEstimateRef.current?.id !== estimateId) {
+    openEstimateRef.current = estimates.find((e) => e.id === estimateId);
+  }
+  const selectedEstimate = openEstimateRef.current;
+
   // Get preselected project ID from URL params
-  // View / edit / create replace the list without a route change, so the
-  // router cannot keep the list's scroll position — this does.
-  useKeepListScroll(viewMode === "list");
 
   // When the list was last loaded, and the latest load function, for the
   // "came back to the app" reload below.
@@ -73,11 +93,25 @@ const EstimatesPage = () => {
     loadEstimates();
     loadClients();
     loadProjects();
-
-    if ((preselectedProjectId || createParam === "work_order") && viewMode === "list") {
-      setViewMode("create");
-    }
   }, [preselectedProjectId, createParam]);
+
+  // Older links open the blank form with a query on the list address
+  // (/estimates?create=work_order, /estimates?projectId=…). Move them onto
+  // the New address, query kept, without adding a history entry.
+  useEffect(() => {
+    if (viewMode === "list" && (preselectedProjectId || createParam === "work_order")) {
+      navigate({ pathname: "/estimates/new", search: location.search }, { replace: true });
+    }
+  }, [viewMode, preselectedProjectId, createParam]);
+
+  // An address for an estimate that is not in the list (deleted, or a bad
+  // link): say so and show the list.
+  useEffect(() => {
+    if (!loading && estimateId && !estimates.some((e) => e.id === estimateId)) {
+      toast.error("Estimate not found.");
+      navigate("/estimates", { replace: true });
+    }
+  }, [loading, estimateId, estimates]);
 
   useEffect(() => {
     const tabParam = searchParams.get("tab");
@@ -372,21 +406,27 @@ const EstimatesPage = () => {
 
   loadEstimatesRef.current = loadEstimates;
 
+  // Back to the list. When the form was opened from the list, step back in
+  // history so the list returns at the place it was left (search, filters and
+  // scroll position). Opened from a link or a reload, there is no list entry
+  // to step back to: go to the list address instead.
+  const returnToList = () => {
+    if ((location.state as { fromList?: boolean } | null)?.fromList) navigate(-1);
+    else navigate("/estimates", { replace: true });
+  };
+
   const handleSaveEstimate = (estimate: Estimate) => {
     if (selectedEstimate) {
       setEstimates((prev) => prev.map((e) => (e.id === estimate.id ? estimate : e)));
     } else {
       setEstimates((prev) => [...prev, estimate]);
     }
-    setViewMode("list");
-    setSelectedEstimate(undefined);
-    setSearchParams({});
+    returnToList();
     loadEstimates();
   };
 
   const handleCreateNew = () => {
-    setSelectedEstimate(undefined);
-    setViewMode("create");
+    navigate("/estimates/new", { state: { fromList: true } });
   };
 
   const getCreateButtonText = () => {
@@ -396,13 +436,11 @@ const EstimatesPage = () => {
   };
 
   const handleEdit = (estimate: Estimate) => {
-    setSelectedEstimate(estimate);
-    setViewMode("edit");
+    navigate(`/estimates/${estimate.id}/edit`, { state: { fromList: true } });
   };
 
   const handleView = (estimate: Estimate) => {
-    setSelectedEstimate(estimate);
-    setViewMode("view");
+    navigate(`/estimates/${estimate.id}`, { state: { fromList: true } });
   };
 
   const handleDelete = async (id: string) => {
@@ -461,9 +499,7 @@ const EstimatesPage = () => {
   };
 
   const handleCancel = () => {
-    setViewMode("list");
-    setSelectedEstimate(undefined);
-    setSearchParams({});
+    returnToList();
   };
 
   if (loading) {
@@ -475,8 +511,20 @@ const EstimatesPage = () => {
   }
 
   if (viewMode !== "list") {
+    // The address names an estimate the list has not produced yet (or never
+    // will — the effect above then returns to the list).
+    if (estimateId && !selectedEstimate) {
+      return (
+        <MobilePageWrapper>
+          <BrandedLoader message="Loading estimate..." />
+        </MobilePageWrapper>
+      );
+    }
     return (
       <EstimateForm
+        // One form per estimate: jumping in history from one estimate to
+        // another must not carry the first one's fields into the second.
+        key={estimateId ?? "new"}
         mode={viewMode as "create" | "edit" | "view"}
         initialEstimate={selectedEstimate}
         preselectedProjectId={preselectedProjectId}

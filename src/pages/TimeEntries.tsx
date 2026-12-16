@@ -4,6 +4,7 @@ import { ClipboardCheck, FileImage, Plus, Download, AlertCircle, Clock } from "l
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useKeepVisitedTabs } from "@/hooks/useKeepVisitedTabs";
 import { MobileTabSelector } from "@/components/ui/mobile-tab-selector";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -234,6 +235,10 @@ const TimeEntriesPage = () => {
   const canApproveTimeEntries = isAdmin || isManager;
   const canRejectTimeEntries = isAdmin || isManager;
   const canCreateTimeEntry = isAdmin || isManager;
+
+  // A tab keeps its filters and loaded rows after a look at the other tab:
+  // once opened it stays mounted, hidden.
+  const keepTab = useKeepVisitedTabs(activeTab);
 
   // Sync tab with URL parameter changes
   useEffect(() => {
@@ -655,7 +660,7 @@ const TimeEntriesPage = () => {
           </div>
         </div>
 
-        <TabsContent value="entries" className="space-y-4 min-h-[600px]">
+        <TabsContent value="entries" {...keepTab("entries", "space-y-4 min-h-[600px]")}>
           {isMobile && (
             <div className="flex gap-2" role="tablist" aria-label="Time entries view">
               {(["team", "all"] as const).map((v) => (
@@ -775,7 +780,7 @@ const TimeEntriesPage = () => {
           )}
         </TabsContent>
 
-        <TabsContent value="receipts" className="space-y-4 min-h-[600px]">
+        <TabsContent value="receipts" {...keepTab("receipts", "space-y-4 min-h-[600px]")}>
           <ReceiptSearchFilters
             filters={receiptFilters}
             onFiltersChange={(newFilters) => {
