@@ -13,18 +13,27 @@ it is the hand-off for whoever picks the work up next.
 
 | PR | What | State |
 |---|---|---|
-| **1** | Pull-to-refresh: false refreshes, blanked lists, blocked scrolling, pull polish (findings 1, 2, 3, 6) | **Merged** (#234, `9d305e4`). Waiting for Chris to publish and check on his iPhone — nothing else merges until he says it is good |
-| 2 | Back keeps search, filters, sort and scroll (finding 4) — Projects, then Estimates, Leads, Quotes, Expenses | **Open, not merged** — branch `claude/mobile-back-keeps-place`. All five screens pass in the harness |
-| 3 | No full app reloads on in-app links; stop wasted loading; lint rule (findings 5, 7) | **Open, not merged** — branch `claude/mobile-no-full-reloads`, stacked on PR 2 (its diff includes PR 2 until that merges) |
-| 4 | Sweep: screens that blank or lose typed input when they reload (B2–B22) | **Open, not merged** — branch `claude/mobile-no-blank-reloads`, stacked on PR 3 |
-| 5 | Sweep: touch and scroll (S1–S16) | **Open, not merged** — branch `claude/mobile-touch-scroll`, stacked on PR 4 |
-| 6 | Sweep: taps — buttons that fire twice, card taps that do nothing, typed text lost on a failed save (T1, T2, T4–T7, T10–T12, T15, B1, B11) | **Open, not merged** — branch `claude/mobile-taps`, stacked on PR 5 |
-| 7 | Sweep: wasted loading (W4–W9, W12, W14, W16, W17, W19) | **Open, not merged** — branch `claude/mobile-less-loading`, stacked on PR 6 |
+| **1** | Pull-to-refresh: false refreshes, blanked lists, blocked scrolling, pull polish (findings 1, 2, 3, 6) | **Merged** (#234, `9d305e4`) |
+| 2 | Back keeps search, filters, sort and scroll (finding 4) — Projects, then Estimates, Leads, Quotes, Expenses | **Merged** (#235). All five screens pass in the harness |
+| 3 | No full app reloads on in-app links; stop wasted loading; lint rule (findings 5, 7) | **Merged** (#236) |
+| 4 | Sweep: screens that blank or lose typed input when they reload (B2–B22) | **Merged** (#237) |
+| 5 | Sweep: touch and scroll (S1–S16) | **Merged** (#238) |
+| 6 | Sweep: taps — buttons that fire twice, card taps that do nothing, typed text lost on a failed save (T1, T2, T4–T7, T10–T12, T15, B1, B11) | **Merged** (#239) |
+| 7 | Sweep: wasted loading (W4–W9, W12, W14, W16, W17, W19) | **Merged** (#240) |
 | — | What is left | Nothing in progress. The open W-rows (W2, W3, W10, W11, W13, W18, W20) and decisions D1–D14 are listed below |
 
-**Merge hold:** after PR 1 merges, nothing else merges until Chris confirms PR 1
-is good on his iPhone. Later PRs can be opened and tested, not merged.
-Publishing is always Chris, in Lovable.
+**Merged, not yet published or checked on a phone.** The plan was to hold PRs 2–7
+until Chris had checked PR 1 on his iPhone. On 2026-12-16 Chris lifted the hold
+and asked for the whole set to be merged, so all seven go out in one Lovable
+publish. Before merging, the combined code passed `npm run pre-deploy`,
+`npx vitest run` (195 tests), a production build and every harness script
+(18 runs, admin and field worker, phone and desktop). **Nothing has been tried
+on a real iPhone or Android phone** — the lists under "Needs a real phone" are
+still to do after the publish. Publishing is always Chris, in Lovable.
+
+If something is wrong on the phone after the publish, each PR is one squash
+commit on `main` and can be reverted on its own (later ones first: #240, #239,
+… ), then published again.
 
 ---
 
@@ -94,7 +103,7 @@ container that never scrolls, so the lock cut the scroll chain to the window.
   a real pull has begun, and releases it when the pull or refresh ends.
 - **After:** Projects scrolls 590px on the same swipe; still scrolls after a pull.
 
-### 4. Back loses your place — FIXED in PR 2 (open, not merged)
+### 4. Back loses your place — FIXED in PR 2 (#235)
 
 **Confirmed** on main + PR 1 (phone harness, same test before and after):
 
@@ -145,7 +154,7 @@ Known limits (not regressions):
   filters. Decision D9.
 - Desktop Quotes and Estimates tables were not driven by the harness.
 
-### 5. Full app reloads — FIXED in PR 3 (open, not merged)
+### 5. Full app reloads — FIXED in PR 3 (#236)
 
 **Confirmed**: ten in-app links set `window.location.href`, which reloads the
 whole app (bundle re-parsed, every query refetched, everything a page was
@@ -190,7 +199,7 @@ on Back (1704px → 1704px).
 | A second finger (pinch) mid-pull | Resets the pull |
 | Every touch re-rendered the wrapper | Gesture state is in refs; state changes only while a pull is visible |
 
-### 7. Wasted loading — FIXED in PR 3 (open, not merged)
+### 7. Wasted loading — FIXED in PR 3 (#236)
 
 - **Projects downloaded every quote and never read it.** Removed. Harness:
   1 `quotes` request per Projects load → 0.
@@ -486,14 +495,14 @@ Nothing here should look different. These are things to notice, not steps:
 
 - `claude/confident-ride-fwzvca` is PR 1's branch. Later PRs each get their own
   `claude/mobile-…` branch off `main` so they can be open at the same time.
-- **The open PRs are a stack. Merge in this order, and only after Chris says
-  PR 1 (#234, merged) is good on his phone:** #235 (Back keeps place) → #236
-  (no full reloads) → #237 (no blank reloads) → #238 (touch and scroll) → #239
-  (taps) → #240 (less loading). Each branch was cut from the one before it, so
-  each PR's diff shows the earlier ones until they merge. `main` squash-merges
-  and requires an up-to-date branch: after each merge, bring the next branch up
-  to date with `git merge origin/main` (no rebase, no force-push), let
-  `pre-deploy` pass, then merge it. Never publish — Chris clicks Publish.
+- PRs 2–7 (#235–#240) were a stack: each branch was cut from the one before it.
+  They were squash-merged in order on 2026-12-16. After each merge the next
+  branch conflicts with `main` on a plain `git merge origin/main` (main holds
+  the earlier PR as one commit; the branch holds the same changes plus more on
+  the same lines). When `git diff origin/main <previous PR head>` is empty, the
+  branch already contains everything on main, so `git merge -s ours origin/main`
+  is the right merge — check the tree is unchanged afterwards. If that diff is
+  not empty, someone else changed main: do a real merge and resolve by hand.
 - The dev server needs `npx vite --host 127.0.0.1` in containers without IPv6.
 - `npm run pre-deploy` is the CI gate; it does **not** run tests. Run
   `npx vitest run` yourself.
