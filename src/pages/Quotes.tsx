@@ -28,6 +28,7 @@ import type { Contract } from "@/types/contract";
 import { toast } from "sonner";
 import { AppBreadcrumbs } from "@/components/layout/AppBreadcrumbs";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useRefreshOnReturn } from "@/hooks/useRefreshOnReturn";
 import { BrandedLoader } from "@/components/ui/branded-loader";
 
 type QuoteView = 'list' | 'create' | 'edit' | 'view' | 'compare';
@@ -179,37 +180,15 @@ const Quotes = () => {
     }
   }, [searchParams]);
 
-  // Real-time updates for quotes
-  useEffect(() => {
-    const channel = supabase
-      .channel('quotes-changes')
-      .on(
-        'postgres_changes',
-        {
-          event: '*', // Listen to INSERT, UPDATE, DELETE
-          schema: 'public',
-          table: 'quotes'
-        },
-        (payload) => {
-          console.log('Quote change detected:', payload);
-          const newRecord = payload.new as { id?: string } | null | undefined;
-          const oldRecord = payload.old as { id?: string } | null | undefined;
-          const updatedQuoteId = newRecord?.id ?? oldRecord?.id;
-          const isViewingThisQuote = updatedQuoteId && updatedQuoteId === currentViewedQuoteIdRef.current;
-          // Silent refresh when we're viewing/editing the quote that changed (e.g. attachment upload) so the page doesn't reset to loader
-          if (payload.eventType === 'UPDATE' && isViewingThisQuote) {
-            fetchData({ silent: true });
-          } else {
-            fetchData();
-          }
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, []);
+  // No live (realtime) listener on the quotes table: it reloaded every quote
+  // and every estimate whenever anyone in the company changed any quote
+  // (Gotcha #94b). The list reloads after your own save, delete or status
+  // change, on pull-to-refresh, and quietly when you come back to the app or
+  // the window. Never while a form is open: a background reload must not touch
+  // a quote that is being typed.
+  useRefreshOnReturn(() => fetchData({ silent: true }), {
+    enabled: view === 'list' || view === 'view',
+  });
 
   // Real-time updates for contracts on the selected quote
   useEffect(() => {
@@ -367,7 +346,7 @@ const Quotes = () => {
   const fetchData = async (options?: { silent?: boolean }) => {
     const silent = options?.silent === true;
     try {
-      // Reloads (after a save, a status change, a realtime nudge) keep what is on
+      // Reloads (after a save, a status change, a return to the app) keep what is on
       // screen. The flag starts true, so the loader still shows on first load —
       // setting it back to true here swapped the whole page for the loader and
       // threw away scroll position, open forms and list state (Gotcha #84).
@@ -598,7 +577,8 @@ const Quotes = () => {
       }
     } catch (error) {
       console.error('Error loading data:', error);
-      toast.error("Failed to load quotes and estimates.");
+      // A quiet reload that fails says nothing: the rows on screen stay.
+      if (!silent) toast.error("Failed to load quotes and estimates.");
     } finally {
       if (!silent) setLoading(false);
     }
