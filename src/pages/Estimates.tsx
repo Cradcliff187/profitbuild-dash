@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useHistoryState } from "@/hooks/useHistoryState";
 import { useKeepListScroll } from "@/hooks/useScrollToTopOnNavigate";
 import { useSearchParams } from "react-router-dom";
@@ -59,6 +59,11 @@ const EstimatesPage = () => {
   // View / edit / create replace the list without a route change, so the
   // router cannot keep the list's scroll position — this does.
   useKeepListScroll(viewMode === "list");
+
+  // When the list was last loaded, and the latest load function, for the
+  // "came back to the app" reload below.
+  const lastLoadedAtRef = useRef(0);
+  const loadEstimatesRef = useRef<(opts?: { quiet?: boolean }) => Promise<void>>(async () => {});
 
   const preselectedProjectId = searchParams.get("projectId");
   const createParam = searchParams.get("create");
@@ -148,26 +153,19 @@ const EstimatesPage = () => {
     }
   };
 
+  // No live (realtime) listener here: it reloaded every estimate, every line
+  // item and every quote whenever anyone in the company touched any estimate,
+  // and a realtime channel on a landing page is what Gotchas #53/#55 warn
+  // about. The list is reloaded on pull-to-refresh, after a save or delete,
+  // and quietly when the app comes back to the front (at most once a minute).
   useEffect(() => {
-    const channel = supabase
-      .channel("estimates-realtime-updates")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "estimates",
-        },
-        (payload) => {
-          console.log("Estimate changed:", payload);
-          loadEstimates();
-        },
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastLoadedAtRef.current < 60_000) return;
+      loadEstimatesRef.current({ quiet: true });
     };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
   const applyFilters = () => {
@@ -261,11 +259,12 @@ const EstimatesPage = () => {
     });
   };
 
-  const loadEstimates = async () => {
+  const loadEstimates = async ({ quiet = false }: { quiet?: boolean } = {}) => {
+    lastLoadedAtRef.current = Date.now();
     try {
       // `loading` starts true and is only cleared below — it is never set back
-      // to true. A reload (pull-to-refresh, after a save/delete, the realtime
-      // listener) therefore swaps the rows in place instead of replacing the
+      // to true. A reload (pull-to-refresh, after a save/delete, coming back to
+      // the app) therefore swaps the rows in place instead of replacing the
       // whole page with the loader and throwing away search, filters and tab.
       const { data: estimatesData, error: estimatesError } = await supabase
         .from("estimates")
@@ -363,11 +362,15 @@ const EstimatesPage = () => {
       setEstimates(formattedEstimates);
     } catch (error) {
       console.error("Error loading estimates:", error);
-      toast.error("Failed to load estimates.");
+      // A background reload that fails keeps the rows already on screen and
+      // says nothing; the next pull or visit tries again.
+      if (!quiet) toast.error("Failed to load estimates.");
     } finally {
       setLoading(false);
     }
   };
+
+  loadEstimatesRef.current = loadEstimates;
 
   const handleSaveEstimate = (estimate: Estimate) => {
     if (selectedEstimate) {

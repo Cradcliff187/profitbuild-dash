@@ -646,7 +646,11 @@ export async function installSupabaseFake(context, db, options = {}) {
   });
 
   // Realtime sockets: accept and stay silent, so nothing leaves the machine.
-  await context.routeWebSocket(new RegExp(SUPABASE_HOST.replace(/\./g, '\\.')), () => {});
+  // Each one opened is recorded (kind 'realtime') so a check can assert that
+  // a screen opens no live connection.
+  await context.routeWebSocket(new RegExp(SUPABASE_HOST.replace(/\./g, '\\.')), (ws) => {
+    calls.push({ t: Date.now(), method: 'WS', kind: 'realtime', name: 'websocket', url: ws.url() });
+  });
 
   // Anything else off-origin (fonts, maps, analytics) is dropped.
   await context.route(
