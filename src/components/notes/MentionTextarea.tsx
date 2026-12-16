@@ -2,7 +2,6 @@ import { useState, useRef, useCallback } from 'react';
 import { AtSign } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Input } from '@/components/ui/input';
 import { useIsMobile } from '@/hooks/use-mobile';
 import type { MentionableUser } from '@/types/notification';
@@ -196,9 +195,12 @@ export function MentionTextarea({
                 autoFocus
               />
             </div>
-            <ScrollArea className="px-4 pb-4 max-h-[30vh]">
+            {/* A plain scroller (see MediaCommentsList). `touch-pan-y` because
+                bottom sheets are `touch-none` — without it the list cannot be
+                dragged with a finger. */}
+            <div className="px-4 pb-4 max-h-[30vh] overflow-y-auto overscroll-contain touch-pan-y">
               {suggestionList}
-            </ScrollArea>
+            </div>
           </SheetContent>
         </Sheet>
       )}

@@ -1581,7 +1581,7 @@ useEffect(() => {
 
         {/* Project Creation Sheet */}
         <Sheet open={showProjectCreation} onOpenChange={setShowProjectCreation}>
-          <SheetContent side="bottom" className="h-[90vh] p-4 z-[80] overflow-y-auto">
+          <SheetContent side="bottom" className="h-[90vh] p-4 z-[80] overflow-y-auto touch-pan-y">
             <SheetHeader>
               <SheetTitle>Create New Project</SheetTitle>
               <SheetDescription>

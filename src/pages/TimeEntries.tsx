@@ -745,7 +745,11 @@ const TimeEntriesPage = () => {
           )}
           
           {isMobile && canCreateTimeEntry && (
-            <Button
+            <>
+              {/* In-flow room for the floating button, so at the end of the list it
+                  does not sit on top of the last row. */}
+              <div className="h-20" aria-hidden="true" />
+              <Button
               variant="default"
               onClick={() => setCreateDialogOpen(true)}
               size="icon"
@@ -753,6 +757,7 @@ const TimeEntriesPage = () => {
             >
               <Plus className="h-6 w-6 !text-white" />
             </Button>
+            </>
           )}
         </TabsContent>
 
@@ -790,7 +795,11 @@ const TimeEntriesPage = () => {
           </ErrorBoundary>
           
           {isMobile && (
-            <Button
+            <>
+              {/* In-flow room for the floating button, so at the end of the list it
+                  does not sit on top of the last row. */}
+              <div className="h-20" aria-hidden="true" />
+              <Button
               variant="default"
               onClick={() => setAddReceiptModalOpen(true)}
               size="icon"
@@ -798,6 +807,7 @@ const TimeEntriesPage = () => {
             >
               <Plus className="h-6 w-6 !text-white" />
             </Button>
+            </>
           )}
         </TabsContent>
       </Tabs>

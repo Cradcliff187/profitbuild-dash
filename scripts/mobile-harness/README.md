@@ -37,6 +37,7 @@ If the dev server cannot bind IPv6 (some containers), start it with
 | `back-keeps-place.mjs` | Finding 4: `[admin\|field] [projects\|estimates\|leads\|quotes\|expenses] [phone\|desktop]`. Sets a search (and the phone sort on Projects), scrolls down, opens a row, goes Back, and checks scroll, search and sort are where they were left; then checks a fresh visit from the menu starts clean. |
 | `no-full-reloads.mjs` | Findings 5, 7: Edit on a project card, Expenses > View Project and the desktop project row must not reload the app (a marker on `window` must survive); branding fetched once per load; Projects downloads no quotes. |
 | `no-blank-reloads.mjs` | Sweep B2, B4, B12, B13: the tabbed Time Tracker and Settings survive the app coming back to the front (simulated resume), All Expenses keeps rows while searching, Dashboard Refresh keeps the dashboard. |
+| `touch-scroll.mjs` | Sweep S1, S2, S9: a tap in the photo viewer does not change photo; the change-orders + does not cover Attach; the + does not cover the last row at the end of a list. |
 
 ## Rules
 

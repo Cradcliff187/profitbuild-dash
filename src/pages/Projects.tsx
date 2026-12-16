@@ -572,7 +572,11 @@ const Projects = () => {
               {/* Mobile FAB — admins/managers only. Field workers don't create
                   projects; their primary actions live on /time-tracker. */}
               {isMobile && !isFieldWorkerOnly && (
-                <Button
+                <>
+                  {/* In-flow room for the floating button, so at the end of the list it
+                      does not sit on top of the last row. */}
+                  <div className="h-20" aria-hidden="true" />
+                  <Button
                   variant="default"
                   onClick={handleCreateNew}
                   size="icon"
@@ -580,6 +584,7 @@ const Projects = () => {
                 >
                   <Plus className="h-6 w-6 !text-white" />
                 </Button>
+                </>
               )}
             </div>
           )}

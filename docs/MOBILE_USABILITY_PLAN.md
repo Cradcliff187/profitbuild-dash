@@ -17,7 +17,8 @@ it is the hand-off for whoever picks the work up next.
 | 2 | Back keeps search, filters, sort and scroll (finding 4) — Projects, then Estimates, Leads, Quotes, Expenses | **Open, not merged** — branch `claude/mobile-back-keeps-place`. All five screens pass in the harness |
 | 3 | No full app reloads on in-app links; stop wasted loading; lint rule (findings 5, 7) | **Open, not merged** — branch `claude/mobile-no-full-reloads`, stacked on PR 2 (its diff includes PR 2 until that merges) |
 | 4 | Sweep: screens that blank or lose typed input when they reload (B2–B22) | **Open, not merged** — branch `claude/mobile-no-blank-reloads`, stacked on PR 3 |
-| 5+ | Rest of the sweep: touch/scroll, taps, wasted loading | Not started — see "The sweep" |
+| 5 | Sweep: touch and scroll (S1–S16) | **Open, not merged** — branch `claude/mobile-touch-scroll`, stacked on PR 4 |
+| 6+ | Rest of the sweep: taps, wasted loading | Not started — see "The sweep" |
 
 **Merge hold:** after PR 1 merges, nothing else merges until Chris confirms PR 1
 is good on his iPhone. Later PRs can be opened and tested, not merged.
@@ -306,22 +307,22 @@ the running app, and not a real phone.
 
 | # | Where | What you see on the phone | Call | State |
 |---|---|---|---|---|
-| S1 | `hooks/useSwipeGesture.ts` — every photo / video viewer (Field Media, project Media, lead media, note attachments) | A plain **tap** is read as a swipe: tapping Delete, Edit, a comment box or the video controls jumps to the next photo (or closes the note viewer) first. The end position is only set on a move, so a tap compares against 0 or the last drag | fix | probe-confirmed |
-| S2 | `ChangeOrdersList.tsx` "+" button vs the project bottom bar | The round + sits on top of Attach in the Note / Camera / Attach bar | fix | open |
-| S3 | `MediaCommentsList.tsx`, `notes/MentionTextarea.tsx` (phone @mention picker) | List is cut off and cannot be scrolled — only the first few comments / team members are reachable (`max-h` on a ScrollArea root never scrolls) | fix | probe-confirmed |
-| S4 | Bottom sheets that scroll themselves: `EstimateForm` Create New Project, `bids/TouchComposer`, `field/NextStopChip` stops | Sheet will not move under a finger, so lower fields and Save cannot be reached (every bottom sheet is `touch-none`; these three are their own scroller) | fix (`touch-pan-y`) | probe-confirmed |
-| S5 | `TimelineStoryView.tsx` (Field Media > Timeline) | A fixed-height scroll box inside the scrolling page: two scrolls fight | fix (flow in the page on phones; day headers stop sticking there) | open |
-| S6 | `ChangeOrderModal`, `PdfPreviewModal`, `OfficeDocumentPreviewModal` (`!h-screen`), `ChangeOrderForm` footer | In a browser tab Save/Cancel sits partly below the screen; the form wobbles sideways ~12px | fix | open |
+| S1 | `hooks/useSwipeGesture.ts` — every photo / video viewer (Field Media, project Media, lead media, note attachments) | A plain **tap** is read as a swipe: tapping Delete, Edit, a comment box or the video controls jumps to the next photo (or closes the note viewer) first. The end position is only set on a move, so a tap compares against 0 or the last drag | fix | **fixed in PR 5**, verified before/after in the harness (1 of 4 → 2 of 4 on a plain tap, now stays) |
+| S2 | `ChangeOrdersList.tsx` "+" button vs the project bottom bar | The round + sits on top of Attach in the Note / Camera / Attach bar | fix | **fixed in PR 5**, verified before/after in the harness (overlap 2352px² → 0) |
+| S3 | `MediaCommentsList.tsx`, `notes/MentionTextarea.tsx` (phone @mention picker) | List is cut off and cannot be scrolled — only the first few comments / team members are reachable (`max-h` on a ScrollArea root never scrolls) | fix | **fixed in PR 5** (class change; by reading, not driven in the harness) |
+| S4 | Bottom sheets that scroll themselves: `EstimateForm` Create New Project, `bids/TouchComposer`, `field/NextStopChip` stops | Sheet will not move under a finger, so lower fields and Save cannot be reached (every bottom sheet is `touch-none`; these three are their own scroller) | fix (`touch-pan-y`) | **fixed in PR 5** (class change; by reading, not driven in the harness) |
+| S5 | `TimelineStoryView.tsx` (Field Media > Timeline) | A fixed-height scroll box inside the scrolling page: two scrolls fight | fix (flow in the page on phones; day headers stop sticking there) | **fixed in PR 5** (class change; by reading, not driven in the harness) |
+| S6 | `ChangeOrderModal`, `PdfPreviewModal`, `OfficeDocumentPreviewModal` (`!h-screen`), `ChangeOrderForm` footer | In a browser tab Save/Cancel sits partly below the screen; the form wobbles sideways ~12px | fix | **fixed in PR 5** (class change; by reading, not driven in the harness) — height only; the form footer margins were left |
 | S7 | `PdfPreviewModal.tsx` (job > Drawings & docs), `TrainingViewer.tsx` | PDF shown in an iframe: iPhone shows page 1 only with no scroll or zoom; Android Chrome shows a blank frame | decide (D11) | suspected — needs a phone |
 | S8 | `NextStopChip`, Settings pills, old Time Tracker tabs, receipts select bar, lead timeline and media day headers | "Sticky" bars scroll away with the page. On a phone the window scrolls, and sticky pins to the nearest scroll container (`<main>`), which never scrolls | decide (D12) | probe-confirmed |
-| S9 | Eleven list pages with the floating "+" (Projects, Expenses, Quotes, Time Entries, Work Orders, Leads, Clients, Payees, Estimates, Reports, Training admin) | Scrolled to the end, the + covers the right side of the last row (on Time Entries, part of Reject) | fix (bottom padding) | open |
-| S10 | `notes/NoteLightbox`, `documents/DocumentPreviewModals`, `time-tracker/ProjectScheduleSelector` | The page behind an open viewer / picker still scrolls | fix | open |
-| S11 | `MentionTextarea` phone sheet, `QuickAddPayee` | Sheet opens with the keyboard up and its content behind it (React `autoFocus`) | fix | suspected |
+| S9 | Eleven list pages with the floating "+" (Projects, Expenses, Quotes, Time Entries, Work Orders, Leads, Clients, Payees, Estimates, Reports, Training admin) | Scrolled to the end, the + covers the right side of the last row (on Time Entries, part of Reject) | fix (bottom padding) | **fixed in PR 5**, verified before/after in the harness (overlap 666px² → 0 on Leads; same spacer on the other ten pages) |
+| S10 | `notes/NoteLightbox`, `documents/DocumentPreviewModals`, `time-tracker/ProjectScheduleSelector` | The page behind an open viewer / picker still scrolls | fix | open (low) |
+| S11 | `MentionTextarea` phone sheet, `QuickAddPayee` | Sheet opens with the keyboard up and its content behind it (React `autoFocus`) | fix | left as is — the keyboard staying up is what lets you keep typing the name after "@" |
 | S12 | `FieldTimeLanding` day tap (`?date=`, replace), `TimeEntries` `?view=`, `Expenses` `?tab=` | Picking a day from lower down the Time page snaps the page to the top | fix (in the scroll hook: no top reset for a same-page REPLACE) | **fixed in PR 2**, verified (150px → 0 before, stays at 150px after) |
-| S13 | `ProjectNotesTimeline.tsx` on a phone | A note with a long link makes the whole list slide sideways | fix | suspected on real data |
-| S14 | `ProjectPicker`, `WorkerPicker` inside the time-entry sheet | A scroll that starts on the short list moves the list, not the form | fix (`overscroll-contain`) | open |
+| S13 | `ProjectNotesTimeline.tsx` on a phone | A note with a long link makes the whole list slide sideways | fix | **fixed in PR 5** (class change; by reading, not driven in the harness) |
+| S14 | `ProjectPicker`, `WorkerPicker` inside the time-entry sheet | A scroll that starts on the short list moves the list, not the form | fix (`overscroll-contain`) | **fixed in PR 5** (class change; by reading, not driven in the harness) |
 | S15 | `index.html` viewport (no `viewport-fit=cover`) | iPhone safe-area insets probably read as zero: bottom bars may not clear the home indicator | decide (D13) | suspected — needs a phone |
-| S16 | Photo viewers | Panning a zoomed photo sideways may flip photos | fix with S1 | suspected |
+| S16 | Photo viewers | Panning a zoomed photo sideways may flip photos | fix with S1 | **fixed in PR 5** with S1 (no swipe while pinch-zoomed) |
 
 Found clean: the filter sheet, the time-entry / receipt / copy-day sheets, the
 project section sheet, popovers and selects (Gotchas #48, #77), scroll locks
@@ -432,6 +433,17 @@ Nothing here has been run on a real iPhone or Android phone.
 4. Quotes: change a quote's status from the list. The page should not flash "Loading quotes...".
 5. Open a quote from inside a project → Edit, type in Notes, switch apps for 30 seconds or more, come back. What you typed should still be there. (Do not rely on Save from this screen yet — see decision D3.)
 6. Dashboard: ⋮ → Refresh. The dashboard should stay on screen.
+
+**PR 5 — iPhone (after it is merged and published):**
+
+1. Open a job's photos, tap a photo, then tap things in the viewer (the ✕, Info, Edit, the comment box). The photo should stay put. Swipe sideways to change photo.
+2. Pinch-zoom a photo and drag it sideways: it should pan, not jump to the next photo.
+3. A photo with several comments: the comment list should scroll.
+4. In a note, type @ : the list of people should scroll with a finger.
+5. Leads → open a lead → Log touch (with the keyboard up, or on a small phone): the sheet should scroll so Save is reachable.
+6. A project's Change Orders: the round + should sit above the Note / Camera / Attach bar, not on top of Attach.
+7. Scroll to the very end of Projects, Leads or Quotes: the last row should be fully visible above the + button.
+8. Field Media → Timeline: one smooth scroll, not a box that scrolls inside the page.
 
 **Things only a real phone can show:**
 
