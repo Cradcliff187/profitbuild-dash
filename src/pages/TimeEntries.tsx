@@ -48,7 +48,9 @@ import { useTimeEntrySorting } from "@/hooks/useTimeEntrySorting";
 import { useTimeEntryActions } from "@/hooks/useTimeEntryActions";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { getProjectCategoryOrFilter } from "@/utils/sandboxPreferences";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { receiptQueryKeys } from "@/hooks/useReceiptsData";
+import { useRefreshOnReturn } from "@/hooks/useRefreshOnReturn";
 import { cn } from "@/lib/utils";
 import { TeamTimesheet } from "@/components/timesheet/TimesheetWeek";
 import { invalidateFieldTimeQueries, type FieldTimeEntry } from "@/components/field-time/fieldTimeData";
@@ -163,11 +165,6 @@ const TimeEntriesPage = () => {
   const [totalHours, setTotalHours] = useState(0);
   const [totalAmount, setTotalAmount] = useState(0);
 
-  // Receipt count for badge
-  const [receiptCount, setReceiptCount] = useState(0);
-  
-  // Pending time entries count for badge (all pending, not filtered)
-  const [pendingTimeEntriesCount, setPendingTimeEntriesCount] = useState(0);
 
   // Debounce filters to prevent rapid refetches (500ms delay)
   const debouncedFilters = useDebounce(filters, 500);
@@ -420,9 +417,22 @@ const TimeEntriesPage = () => {
     return actions.handleReject(selection.selectedIds, reason);
   };
 
-  // Fetch pending time entries count (all pending, not filtered)
-  const fetchPendingTimeEntriesCount = async () => {
-    try {
+  // The two tab badges: everything waiting for approval, whatever the filters.
+  //
+  // No live (realtime) listeners here. There were two, on the whole `expenses`
+  // and `receipts` tables: every change by anyone re-ran these counts
+  // (Gotcha #94b). They are plain queries now:
+  // - refreshed at once by every action on this page (the keys sit under the
+  //   prefixes those actions already invalidate),
+  // - re-checked every two minutes while the page is on screen, so a badge left
+  //   open on a desk still moves,
+  // - and refreshed with both lists when you come back to the app or window.
+  const { data: pendingTimeEntriesCount = 0 } = useQuery({
+    // "field-time-" so invalidateFieldTimeQueries() covers it (Rule 47).
+    queryKey: ["field-time-pending-approval-count"],
+    staleTime: 30_000,
+    refetchInterval: 2 * 60_000,
+    queryFn: async () => {
       // Canonical `is_time_entry` count — matches the table exactly so the badge
       // can never again count rows the table can't display (see src/utils/timeEntries.ts).
       const { count, error } = await supabase
@@ -431,84 +441,24 @@ const TimeEntriesPage = () => {
         .eq("is_time_entry", true)
         .or(EXCLUDE_ACTIVE_TIMERS_OR)
         .or(PENDING_APPROVAL_OR);
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
 
-      if (error) {
-        console.error("Error fetching pending time entries count:", error);
-        return;
-      }
-      
-      setPendingTimeEntriesCount(count || 0);
-    } catch (error) {
-      console.error("Error fetching pending time entries count:", error);
-    }
-  };
-
-  // Fetch pending receipts count (only from receipts table)
-  const fetchReceiptCount = async () => {
-    try {
+  const { data: receiptCount = 0 } = useQuery({
+    queryKey: receiptQueryKeys.pendingCount(),
+    staleTime: 30_000,
+    refetchInterval: 2 * 60_000,
+    queryFn: async () => {
       const { count, error } = await supabase
         .from("receipts")
         .select("*", { count: "exact", head: true })
         .or(PENDING_APPROVAL_OR);
-
-      if (error) {
-        console.error("Error fetching pending receipts count:", error);
-        return;
-      }
-      
-      setReceiptCount(count || 0);
-    } catch (error) {
-      console.error("Error fetching receipt count:", error);
-    }
-  };
-
-  // Set up real-time updates for pending time entries count
-  useEffect(() => {
-    fetchPendingTimeEntriesCount();
-    
-    const timeEntriesChannel = supabase
-      .channel("time-entries-count-updates")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          // No category filter: the count now spans internal labor AND
-          // subcontractor time (via is_time_entry), so refresh on any expenses change.
-          table: "expenses",
-        },
-        () => {
-          fetchPendingTimeEntriesCount();
-        },
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(timeEntriesChannel);
-    };
-  }, []);
-
-  // Set up real-time updates for receipt count
-  useEffect(() => {
-    fetchReceiptCount();
-    
-    const receiptsChannel = supabase
-      .channel("receipts-updates")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "receipts",
-        },
-        fetchReceiptCount,
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(receiptsChannel);
-    };
-  }, []);
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
 
   const tabOptions = [
     {
@@ -537,10 +487,23 @@ const TimeEntriesPage = () => {
     setSearchParams(next, { replace: true });
   };
 
-  /** Both mobile views read the same rows through different caches — refresh both. */
+  /**
+   * Both mobile views read the same rows through different caches — refresh
+   * both, and the Receipts tab with them (a pull on that tab must reload it).
+   * Quiet: no loader, the rows on screen stay.
+   */
   const refreshEverything = async () => {
-    await Promise.all([refreshTimeEntries(), invalidateFieldTimeQueries(queryClient)]);
+    await Promise.all([
+      refreshTimeEntries(),
+      invalidateFieldTimeQueries(queryClient),
+      queryClient.invalidateQueries({ queryKey: receiptQueryKeys.all }),
+    ]);
   };
+
+  // Back to the app or the window after a minute or more: reload quietly.
+  useRefreshOnReturn(() => {
+    void refreshEverything();
+  });
 
   const handleResetFilters = () => {
     setFilters({
@@ -900,8 +863,8 @@ const TimeEntriesPage = () => {
         onClose={() => setAddReceiptModalOpen(false)}
         onSuccess={() => {
           setAddReceiptModalOpen(false);
+          // Invalidates every receipts query, the tab badge included.
           receiptsManagementRef.current?.refresh();
-          fetchReceiptCount();
         }}
       />
       
