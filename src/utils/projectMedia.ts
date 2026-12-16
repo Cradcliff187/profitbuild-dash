@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { shrinkPhotoFile } from './shrinkPhoto';
 import exifr from "exifr";
 import type { ProjectMedia, MediaCategory } from "@/types/project";
 import { generateStoragePath, validateMediaFile } from "./mediaMetadata";
@@ -49,6 +50,12 @@ export interface UploadProjectMediaParams {
   takenAt?: string;
   uploadSource?: 'camera' | 'gallery' | 'web';
   duration?: number;
+  /**
+   * Shrink a camera photo to 1920px before it is stored (the capture pages
+   * already do this themselves before calling). The capture time is read from
+   * the original first. Off by default so other callers store what they pass.
+   */
+  shrinkImage?: boolean;
 }
 
 export interface UploadProjectMediaResult {
@@ -63,10 +70,10 @@ export async function uploadProjectMedia(
   params: UploadProjectMediaParams
 ): Promise<UploadProjectMediaResult> {
   try {
-    const { projectId, file, ...metadata } = params;
+    const { projectId, file: originalFile, shrinkImage = false, ...metadata } = params;
 
     // Validate file
-    const validation = validateMediaFile(file);
+    const validation = validateMediaFile(originalFile);
     if (!validation.isValid) {
       return {
         data: null,
@@ -89,10 +96,14 @@ export async function uploadProjectMedia(
     // Prefer the photo's EXIF capture time over the caller's upload-time
     // stamp (they only coincide for fresh camera captures — gallery uploads
     // can be days old). Falls back to the caller's value on any miss.
-    const capturedAt = await exifCaptureTime(file);
+    const capturedAt = await exifCaptureTime(originalFile);
     if (capturedAt) {
       metadata.takenAt = capturedAt;
     }
+
+    // Shrink AFTER the capture time is read: re-encoding drops the metadata.
+    // Falls back to the original on any failure (see shrinkPhoto.ts).
+    const file = shrinkImage ? await shrinkPhotoFile(originalFile) : originalFile;
 
     // Generate storage path
     const storagePath = generateStoragePath(user.id, projectId, file.name);

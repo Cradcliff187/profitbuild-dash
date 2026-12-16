@@ -10,6 +10,7 @@ import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { TimeEntryDialog } from './TimeEntryDialog';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { shrinkPhotoBlob } from '@/utils/shrinkPhoto';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useRoles } from '@/contexts/RoleContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -256,7 +257,7 @@ export const EditReceiptDialog = ({ receipt, open, onOpenChange, onSaved }: Edit
       if (photoChanged && capturedPhoto) {
         if (!user) throw new Error('Not authenticated');
 
-        const blob = await fetch(capturedPhoto).then(r => r.blob());
+        const blob = await shrinkPhotoBlob(await fetch(capturedPhoto).then(r => r.blob()));
         const fileName = `receipt_${Date.now()}.jpg`;
         const filePath = `${user.id}/receipts/${fileName}`;
 
