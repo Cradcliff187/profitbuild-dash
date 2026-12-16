@@ -1,13 +1,15 @@
 /**
- * Rule 50 — a time entry on a work order, or on job 225-165, needs a note.
+ * Rule 50 — a time entry on a work order, or on job 225-065, needs a note.
+ * Sick, vacation and holiday time never do, and neither does any other
+ * overhead bucket (the database stores those as type "work_order" too).
  *
  *   HARNESS_APP_URL=http://127.0.0.1:5225 node scripts/mobile-harness/note-required.mjs
  *
  * Drives the real time-entry form against the fake database:
- *  - field worker, phone: add an entry (work order, 225-165, plain job, flag
- *    off), the pop-up's size and place, Back, a failed save, edit an entry,
- *    Copy yesterday
- *  - admin, desktop: add an entry for someone, edit an entry
+ *  - field worker, phone: add an entry (work order, 225-065, plain job, sick
+ *    time, flag off), the pop-up's size and place, Back, a failed save, edit
+ *    an entry, Copy yesterday
+ *  - admin, desktop: add an entry for someone (work order, G&A), edit an entry
  *
  * Nothing is saved anywhere: every write is caught and read here.
  * `SHOTS=<folder>` also writes screenshots of the pop-up.
@@ -32,7 +34,11 @@ const dayStr = (back = 0) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 
-/** A fake database with one work order, job 225-165 and one plain job, all pickable. */
+/**
+ * A fake database with one work order, job 225-065, one plain job, Sick Time
+ * and the G&A bucket, all pickable. The last two are stored the way the real
+ * database stores them: type "work_order", category "overhead".
+ */
 function build(role, { flagOn = true } = {}) {
   const db = fakeDb({
     user: USERS[role],
@@ -42,12 +48,24 @@ function build(role, { flagOn = true } = {}) {
   const [wo, named, plain] = open;
   wo.project_type = 'work_order';
   wo.project_name = 'Lobby ceiling repair';
-  named.project_number = '225-165';
-  named.project_name = 'Hoxworth ground floor flooring';
+  named.project_number = '225-065';
+  named.project_name = 'Misc. UC Projects';
   plain.project_name = 'Plain office job';
+  const bucket = (n, number, name) => ({
+    ...plain,
+    id: `b0b0b0b0-0000-4000-8000-00000000000${n}`,
+    project_number: number,
+    project_name: name,
+    category: 'overhead',
+    project_type: 'work_order',
+    status: 'in_progress',
+  });
+  const sick = bucket(1, '006-SICK', 'Sick Time');
+  const ga = bucket(2, '002-GA', 'General & Administrative');
+  db.tables.projects.push(sick, ga);
   // No entry today, so a new 8–4 entry overlaps nothing.
   db.tables.expenses = db.tables.expenses.filter((e) => e.expense_date !== dayStr(0));
-  return { db, wo, named, plain };
+  return { db, wo, named, plain, sick, ga };
 }
 
 /** Records every write to `expenses`; `failNext.on` makes the next one fail. */
@@ -133,7 +151,7 @@ const noteOf = (w) => (Array.isArray(w.body) ? w.body[0]?.description : w.body?.
 // Field worker, phone: add an entry
 // ============================================================================
 {
-  const { db, wo, named, plain } = build('field');
+  const { db, wo, named, plain, sick } = build('field');
   const rec = writeRecorder();
   const app = await openApp({ role: 'field', device: PHONE, db, path: '/time-tracker', fake: { overrides: rec.overrides } });
   const { page } = app;
@@ -268,21 +286,40 @@ const noteOf = (w) => (Array.isArray(w.body) ? w.body[0]?.description : w.body?.
   check('phone · tapping Save again then saves with that note, no second pop-up', posts(rec.writes).length === 1 && noteOf(posts(rec.writes)[0]) === 'Reset the breaker for suite 210');
   rec.writes.length = 0;
 
-  // --- job 225-165 -----------------------------------------------------------
+  // --- job 225-065 -----------------------------------------------------------
   await openAdd();
   await t.pickProject(named.project_name);
   text = await t.bodyText();
-  check('phone · job 225-165: the notes box says Required', /Required/.test(text) && /This job needs a note\./.test(text));
+  check('phone · job 225-065: the notes box says Required', /Required/.test(text) && /This job needs a note\./.test(text));
   await t.fillShift();
   await t.press(t.formSave);
   await wait(page, 600);
   const namedText = (await t.prompt.count()) ? await t.prompt.innerText() : '';
-  check('phone · job 225-165, no note: the pop-up asks and names the job', /This job needs a note\./.test(namedText) && namedText.includes('225-165'), namedText.replace(/\s+/g, ' ').slice(0, 90));
-  await t.shot('phone-popup-225-165');
-  await t.promptBox.fill('Moisture test on the slab');
-  await t.press(t.promptSave);
+  check('phone · job 225-065, no note: the pop-up asks and names the job', /This job needs a note\./.test(namedText) && namedText.includes('225-065'), namedText.replace(/\s+/g, ' ').slice(0, 90));
+  await t.shot('phone-popup-225-065');
+  if (await t.prompt.count()) {
+    await t.promptBox.fill('Moisture test on the slab');
+    await t.press(t.promptSave);
+  }
   await settle(page, 900);
-  check('phone · job 225-165: saves with the note', posts(rec.writes).length === 1 && noteOf(posts(rec.writes)[0]) === 'Moisture test on the slab');
+  check('phone · job 225-065: saves with the note', posts(rec.writes).length === 1 && noteOf(posts(rec.writes)[0]) === 'Moisture test on the slab');
+  rec.writes.length = 0;
+
+  // --- sick time: never asks, although it is stored as type "work_order" -------
+  await openAdd();
+  await t.pickProject(sick.project_name);
+  text = await t.bodyText();
+  check('phone · sick time: the notes box says Optional, not Required', /Optional — visible to managers/.test(text) && !/Required/.test(text) && !/need a note|needs a note/.test(text));
+  await page.locator('input[type="number"][placeholder="8"]').fill('8');
+  await wait(page, 300);
+  await t.press(t.formSave);
+  await settle(page, 900);
+  check('phone · sick time, no note: saves with no pop-up', (await t.prompt.count()) === 0 && posts(rec.writes).length === 1 && noteOf(posts(rec.writes)[0]) === '', `${posts(rec.writes).length} save(s), pop-up ${await t.prompt.count()}`);
+  if (await t.prompt.count()) {
+    await t.press(t.promptBack);
+    await wait(page, 400);
+    await closeSheet();
+  }
   rec.writes.length = 0;
 
   // --- switching job on the form switches the rule ---------------------------
@@ -355,7 +392,7 @@ const noteOf = (w) => (Array.isArray(w.body) ? w.body[0]?.description : w.body?.
 // Field worker, phone: Copy yesterday
 // ============================================================================
 {
-  const { db, wo, plain } = build('field');
+  const { db, wo, plain, sick } = build('field');
   const yesterday = dayStr(1);
   const base = db.tables.expenses.find((e) => e.expense_date === yesterday);
   const mk = (id, project, type, description, start, end) => ({
@@ -376,6 +413,7 @@ const noteOf = (w) => (Array.isArray(w.body) ? w.body[0]?.description : w.body?.
     mk('7e7e7e7e-0000-4000-8000-00000000a001', wo, 'work_order', '', '12:00', '14:00'),
     mk('7e7e7e7e-0000-4000-8000-00000000a002', wo, 'work_order', 'Hung the new sign', '14:00', '16:00'),
     mk('7e7e7e7e-0000-4000-8000-00000000a003', plain, 'construction_project', '', '16:00', '18:00'),
+    mk('7e7e7e7e-0000-4000-8000-00000000a004', sick, 'work_order', '', '18:00', '20:00'),
     ...others,
   ];
   const rec = writeRecorder();
@@ -387,26 +425,26 @@ const noteOf = (w) => (Array.isArray(w.body) ? w.body[0]?.description : w.body?.
   await settle(page, 900);
   const sheetText = await t.bodyText();
   const marks = (sheetText.match(/Needs a note/g) || []).length;
-  check('phone · Copy yesterday: only the work-order entry with no note is marked', marks === 1, `${marks} marked`);
+  check('phone · Copy yesterday: only the work-order entry with no note is marked (not sick time)', marks === 1, `${marks} marked`);
   await t.shot('phone-copy-sheet');
-  await t.press(page.locator('footer button', { hasText: /^Copy 3 entries$/ }));
+  await t.press(page.locator('footer button', { hasText: /^Copy 4 entries$/ }));
   await wait(page, 600);
   const asked = (await t.prompt.count()) === 1 && (await t.prompt.isVisible());
   check('phone · Copy yesterday: Copy asks for the missing note first, nothing copied yet', asked && posts(rec.writes).length === 0);
   if (asked) {
     const promptText = await t.prompt.innerText();
-    check('phone · Copy yesterday: the pop-up names the job and its button says what it does', promptText.includes(wo.project_number) && /Copy 3 entries/.test(promptText), promptText.replace(/\s+/g, ' ').slice(0, 110));
+    check('phone · Copy yesterday: the pop-up names the job and its button says what it does', promptText.includes(wo.project_number) && /Copy 4 entries/.test(promptText), promptText.replace(/\s+/g, ' ').slice(0, 110));
     await t.shot('phone-copy-popup');
     await t.press(t.promptBack);
     await wait(page, 500);
     check('phone · Copy yesterday: Back copies nothing and returns to the list', posts(rec.writes).length === 0 && /Copy yesterday's entries/.test(await t.bodyText()));
-    await t.press(page.locator('footer button', { hasText: /^Copy 3 entries$/ }));
+    await t.press(page.locator('footer button', { hasText: /^Copy 4 entries$/ }));
     await wait(page, 500);
     await t.promptBox.fill('Re-hung two tiles');
     await t.press(t.promptSave);
     await settle(page, 1500);
     const notes = posts(rec.writes).map(noteOf);
-    check('phone · Copy yesterday: three entries copied — the typed note, the carried note, and none for the plain job', notes.length === 3 && notes[0] === 'Re-hung two tiles' && notes[1] === 'Hung the new sign' && notes[2] === '', JSON.stringify(notes));
+    check('phone · Copy yesterday: four entries copied — the typed note, the carried note, and none for the plain job or sick time', notes.length === 4 && notes[0] === 'Re-hung two tiles' && notes[1] === 'Hung the new sign' && notes[2] === '' && notes[3] === '', JSON.stringify(notes));
   }
   await app.close();
 }
@@ -415,7 +453,7 @@ const noteOf = (w) => (Array.isArray(w.body) ? w.body[0]?.description : w.body?.
 // Admin, desktop: add an entry for someone, then edit one
 // ============================================================================
 {
-  const { db, wo } = build('admin');
+  const { db, wo, ga } = build('admin');
   const yesterday = dayStr(1);
   const entry = db.tables.expenses.find((e) => e.expense_date === yesterday);
   entry.project_id = wo.id;
@@ -448,6 +486,25 @@ const noteOf = (w) => (Array.isArray(w.body) ? w.body[0]?.description : w.body?.
     await page.keyboard.press('Control+Enter');
     await settle(page, 1000);
     check('desktop · pop-up: Ctrl+Enter saves once, with the note', posts(rec.writes).length === 1 && noteOf(posts(rec.writes)[0]) === 'Adjusted the storefront door', `${posts(rec.writes).length} save(s)`);
+  }
+  rec.writes.length = 0;
+
+  // The G&A bucket is not a work order, although it is stored as that type.
+  await t.press(page.getByRole('button', { name: /New Entry/ }));
+  await settle(page, 900);
+  await t.pickWorker();
+  await t.pickProject(ga.project_name);
+  const gaText = await t.bodyText();
+  check('desktop · admin add, G&A: the notes box says Optional', /Optional — visible to managers/.test(gaText) && !/Work orders need a note\./.test(gaText));
+  await t.fillShift();
+  await t.press(t.formSave);
+  await settle(page, 900);
+  check('desktop · admin add, G&A, no note: saves with no pop-up', (await t.prompt.count()) === 0 && posts(rec.writes).length === 1 && noteOf(posts(rec.writes)[0]) === '', `${posts(rec.writes).length} save(s), pop-up ${await t.prompt.count()}`);
+  if (await t.prompt.count()) {
+    await page.keyboard.press('Escape');
+    await wait(page, 400);
+    await page.keyboard.press('Escape');
+    await wait(page, 600);
   }
   rec.writes.length = 0;
 
