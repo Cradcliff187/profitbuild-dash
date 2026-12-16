@@ -22,7 +22,7 @@ export default function BidVideoCapture() {
   const navigate = useNavigate();
 
   const { startRecording, isRecording } = useVideoCapture();
-  const { upload, isUploading, progress } = useBidMediaUpload();
+  const { uploadWithOutcome, isUploading, progress } = useBidMediaUpload();
   // A second tap can land before the upload hook reports it is busy (the file
   // is read first), so the buttons are guarded here, synchronously.
   const uploadBusy = useBusyKeys();
@@ -136,7 +136,7 @@ export default function BidVideoCapture() {
       const duration = await getVideoDuration(file);
       const meta = metadata.getMetadataForUpload();
 
-      await upload({
+      const result = await uploadWithOutcome({
         bid_id: bidId,
         file,
         caption: captions.pendingCaption || undefined,
@@ -150,7 +150,17 @@ export default function BidVideoCapture() {
         upload_source: meta.uploadSource,
       });
 
-      toast.success('Video uploaded');
+      // A failed upload used to say "Video uploaded" and throw the video away.
+      // Keep it on screen so it can be sent again.
+      if (result.outcome === 'failed') {
+        console.error('Upload failed:', result.error);
+        toast.error('Video did not upload', {
+          description: 'It is still here. Check your connection and tap Upload again.',
+        });
+        return;
+      }
+      // Offline: the hook has already said it is queued to send later.
+      if (result.outcome === 'uploaded') toast.success('Video uploaded');
 
       setCapturedVideo(null);
       captions.setPendingCaption('');

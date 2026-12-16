@@ -40,6 +40,7 @@ import {
 } from "lucide-react";
 import { ExpenseBulkActions } from "./ExpenseBulkActions";
 import { ReassignExpenseProjectDialog } from "./ReassignExpenseProjectDialog";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ExpenseSplitDialog } from "./ExpenseSplitDialog";
 import { ExpenseAllocationSheet } from "./ExpenseAllocationSheet";
 import { ReceiptLinkModal } from "./expenses/ReceiptLinkModal";
@@ -537,6 +538,20 @@ export const ExpensesList = React.forwardRef<ExpensesListRef, ExpensesListProps>
 
       calculateTotal();
     }, [filteredExpenses, projectId]);
+
+    const { confirm: confirmAction, dialog: confirmDialog } = useConfirmDialog();
+
+    // One tap on "Delete Expense" used to delete with no question asked.
+    const confirmAndDelete = async (row: { id: string; amount?: number; payee_name?: string | null }) => {
+      const what = [row.payee_name, row.amount != null ? formatCurrency(row.amount) : null].filter(Boolean).join(" · ");
+      const ok = await confirmAction({
+        title: "Delete this expense?",
+        description: `${what ? `${what}. ` : ""}It comes off the project's costs and cannot be brought back.`,
+        confirmLabel: "Delete",
+        destructive: true,
+      });
+      if (ok) await handleDelete(row.id);
+    };
 
     const handleDelete = async (expenseId: string) => {
       try {
@@ -1316,7 +1331,7 @@ export const ExpensesList = React.forwardRef<ExpensesListRef, ExpensesListProps>
               {isAllocated ? 'View/Change Allocation' : 'Match to Line Items'}
             </DropdownMenuItem>
 
-            <DropdownMenuItem onClick={() => handleDelete(row.id)} className="text-destructive focus:text-destructive">
+            <DropdownMenuItem onClick={() => confirmAndDelete(row)} className="text-destructive focus:text-destructive">
               <Trash2 className="h-3 w-3 mr-2" />
               Delete Expense
             </DropdownMenuItem>
@@ -2288,6 +2303,8 @@ export const ExpensesList = React.forwardRef<ExpensesListRef, ExpensesListProps>
           expenseIds={expenseToReassign ? [expenseToReassign.id] : []}
           currentProjectName={expenseToReassign?.project_name}
         />
+
+        {confirmDialog}
 
         <ExpenseSplitDialog
           open={splitDialogOpen}
