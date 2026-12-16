@@ -41,6 +41,7 @@ If the dev server cannot bind IPv6 (some containers), start it with
 | `taps.mjs` | Sweep T10, T11, T12, B11: `[admin\|field]`. Tapping an estimate card body opens it; a note whose save fails stays in the open sheet; a double tap on Approve sends one request; a failed reject keeps the reason. `field` runs the note check only. |
 | `less-loading.mjs` | Sweep W4–W9, W14, W16, W17: prints the number of data requests per screen and checks nine downloads that should not happen (job hub cost lookup, notes behind the closed note box, id lists for badges, a double reload on resume, the project switcher list on a phone, repeated "which payee am I", estimates on Expenses, time-entry statistics, all projects on the Dashboard). |
 | `quote-saves.mjs` | Decisions D3, D10: Update Quote from inside a project writes the quote (phone and desktop) and a failed save keeps you on the form; ticking another line on a new quote keeps the cost typed on the first; the Quotes page in the sidebar still writes the same fields; a new quote made inside a project carries its discount and change-order links. |
+| `confirm-deletes.mjs` | Decisions D5, D4: deleting an expense (row menu), a user's role (the × on the badge, phone and desktop) and a quote's attached document each ask first, do nothing on Cancel and delete once on confirm; lead photo capture keeps the photo and says so when the upload fails, says queued when offline, and still says uploaded on success (the photo is "taken" through the file chooser). |
 
 ## Rules
 

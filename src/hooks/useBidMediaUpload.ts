@@ -6,8 +6,22 @@ import { compressImage } from '@/utils/imageCompression';
 import { validateMediaFile, generateStoragePath } from '@/utils/mediaMetadata';
 import { useAuth } from '@/contexts/AuthContext';
 
+/**
+ * What happened to one upload. `upload()` returns null both when a file failed
+ * and when it was saved to send later, so a caller that only has that cannot
+ * tell the two apart — the capture pages said "uploaded" and threw the photo
+ * away on a failure. Callers that tell the user what happened use this.
+ */
+export type BidMediaUploadOutcome =
+  | { outcome: 'uploaded'; media: BidMedia }
+  | { outcome: 'queued'; media: null }
+  | { outcome: 'failed'; media: null; error: Error };
+
 interface UseBidMediaUploadResult {
+  /** The uploaded row, or null if it failed OR was queued while offline. */
   upload: (params: UploadBidMediaParams) => Promise<BidMedia | null>;
+  /** Same upload, but says which of the three things happened. */
+  uploadWithOutcome: (params: UploadBidMediaParams) => Promise<BidMediaUploadOutcome>;
   isUploading: boolean;
   progress: number;
   error: Error | null;
@@ -22,7 +36,7 @@ export function useBidMediaUpload(): UseBidMediaUploadResult {
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<Error | null>(null);
 
-  const upload = async (params: UploadBidMediaParams): Promise<BidMedia | null> => {
+  const uploadWithOutcome = async (params: UploadBidMediaParams): Promise<BidMediaUploadOutcome> => {
     setIsUploading(true);
     setProgress(0);
     setError(null);
@@ -83,7 +97,7 @@ export function useBidMediaUpload(): UseBidMediaUploadResult {
 
         setIsUploading(false);
         setProgress(0);
-        return null;
+        return { outcome: 'queued', media: null };
       }
 
       // Determine bucket based on file type
@@ -156,13 +170,13 @@ export function useBidMediaUpload(): UseBidMediaUploadResult {
       // Success toast is owned by the caller (page or quick-action bar) — the
       // hook used to also fire one, which produced two stacked success toasts
       // per upload.
-      return mediaWithProfile as BidMedia;
+      return { outcome: 'uploaded', media: mediaWithProfile as BidMedia };
     } catch (err) {
       const error = err as Error;
       setError(error);
       // Error toast is also caller-owned now. We surface the error via the
       // returned `error` state so callers can decide how to render it.
-      return null;
+      return { outcome: 'failed', media: null, error };
     } finally {
       setIsUploading(false);
       // Reset progress after a delay
@@ -170,8 +184,12 @@ export function useBidMediaUpload(): UseBidMediaUploadResult {
     }
   };
 
+  const upload = async (params: UploadBidMediaParams): Promise<BidMedia | null> =>
+    (await uploadWithOutcome(params)).media;
+
   return {
     upload,
+    uploadWithOutcome,
     isUploading,
     progress,
     error,

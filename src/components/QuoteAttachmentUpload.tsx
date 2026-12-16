@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
+import { useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Upload, File, X, FileText, Eye, Download, Printer, MoreHorizontal, Trash2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -48,6 +49,7 @@ export function QuoteAttachmentUpload({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isMobile = useIsMobile();
+  const { confirm: confirmAction, dialog: confirmDialog } = useConfirmDialog();
 
   const validateFile = (file: File): string | null => {
     if (file.size > MAX_FILE_SIZE) {
@@ -243,7 +245,16 @@ export function QuoteAttachmentUpload({
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
-                      onClick={onRemove}
+                      onClick={async () => {
+                        // One tap used to remove the vendor's document with no question asked.
+                        const ok = await confirmAction({
+                          title: 'Remove this document?',
+                          description: `${existingFile.name || 'The attached file'} will be taken off this quote.`,
+                          confirmLabel: 'Remove',
+                          destructive: true,
+                        });
+                        if (ok) onRemove();
+                      }}
                       disabled={disabled || isUploading}
                       className="text-destructive focus:text-destructive"
                     >
@@ -256,6 +267,7 @@ export function QuoteAttachmentUpload({
             </DropdownMenu>
           </div>
         </div>
+        {confirmDialog}
       </div>
     );
   }
