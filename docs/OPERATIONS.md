@@ -509,8 +509,9 @@ If `buildTime` predates your commit, Lovable hasn't published (production ran a 
 **Fix** — [Ship a change](#p-ship): click Publish; re-check `version.json`.
 
 **Also consider** — for edge functions, Lovable often doesn't pick them up; deploy via CLI and
-`functions list`. For a stale PWA on a user's phone, Settings → App Updates → Check for Updates
-runs a `version.json` probe with a Force Update escape hatch (Gotcha #46).
+`functions list`. For a stale PWA on a user's phone, Settings → App Updates → Check for updates
+runs a `version.json` probe; **Update now** switches, and **Clear saved files and reload** is the
+escape hatch (Gotchas #46, #99).
 
 ---
 
