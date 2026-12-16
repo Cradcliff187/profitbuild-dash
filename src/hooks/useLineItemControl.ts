@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { LineItem, LineItemCategory } from '@/types/estimate';
 import { Expense, ExpenseCategory } from '@/types/expense';
@@ -92,11 +92,17 @@ export function useLineItemControl(projectId: string, project: Project): UseLine
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // The project whose data is currently on screen. A refetch for the SAME
+  // project (after Allocate, Recategorize, Mark final) keeps the page up; only
+  // a different project shows the loader again. Loading flag only — no
+  // calculation is touched.
+  const loadedProjectRef = useRef<string | null>(null);
+
   const fetchData = useCallback(async () => {
     if (!projectId) return;
 
     try {
-      setIsLoading(true);
+      if (loadedProjectRef.current !== projectId) setIsLoading(true);
       setError(null);
 
       // Fetch estimate with line items - prioritize approved, then current version, then latest
@@ -597,6 +603,7 @@ export function useLineItemControl(projectId: string, project: Project): UseLine
       console.error('Error fetching line item control data:', err);
       setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
+      loadedProjectRef.current = projectId;
       setIsLoading(false);
     }
   }, [projectId]);

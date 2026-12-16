@@ -110,7 +110,9 @@ export default function RoleManagement() {
   }, [isAdmin, rolesLoading, navigate]);
 
   const loadUsers = useCallback(async () => {
-    setLoading(true);
+    // A reload after a role change keeps the table (and any open dialog — the
+    // "copy the temporary password" screen lives in one) on screen. The flag
+    // starts true, so the skeleton still shows on first load (Gotcha #84).
     try {
       // Get all user auth status using secure RPC function
       const { data: profiles, error: profilesError } = await supabase

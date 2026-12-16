@@ -171,8 +171,11 @@ const WorkOrders = () => {
 
   const loadWorkOrders = async () => {
     try {
-      setIsLoading(true);
-      
+      // Reloads (after a save, a status change, a realtime nudge) keep what is on
+      // screen. The flag starts true, so the loader still shows on first load —
+      // setting it back to true here swapped the whole page for the loader and
+      // threw away scroll position, open forms and list state (Gotcha #84).
+
       // First, try to fetch with is_auto_generated field
       const query = supabase
         .from('projects')

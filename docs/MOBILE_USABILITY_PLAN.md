@@ -16,7 +16,8 @@ it is the hand-off for whoever picks the work up next.
 | **1** | Pull-to-refresh: false refreshes, blanked lists, blocked scrolling, pull polish (findings 1, 2, 3, 6) | **Merged** (#234, `9d305e4`). Waiting for Chris to publish and check on his iPhone — nothing else merges until he says it is good |
 | 2 | Back keeps search, filters, sort and scroll (finding 4) — Projects, then Estimates, Leads, Quotes, Expenses | **Open, not merged** — branch `claude/mobile-back-keeps-place`. All five screens pass in the harness |
 | 3 | No full app reloads on in-app links; stop wasted loading; lint rule (findings 5, 7) | **Open, not merged** — branch `claude/mobile-no-full-reloads`, stacked on PR 2 (its diff includes PR 2 until that merges) |
-| 4+ | What the sweep finds, grouped by type | Sweep in progress |
+| 4 | Sweep: screens that blank or lose typed input when they reload (B2–B22) | **Open, not merged** — branch `claude/mobile-no-blank-reloads`, stacked on PR 3 |
+| 5+ | Rest of the sweep: touch/scroll, taps, wasted loading | Not started — see "The sweep" |
 
 **Merge hold:** after PR 1 merges, nothing else merges until Chris confirms PR 1
 is good on his iPhone. Later PRs can be opened and tested, not merged.
@@ -273,7 +274,7 @@ Request counts are from reading the code, not a network trace.
 | W8 | `time-tracker/ReceiptsList.tsx` | `select('*')` on up to 1,000 receipts (includes the scan result blob), no stale time, refetched on every mount and focus | fix | open |
 | W8b | Receipt and media thumbnails | Full-size originals used as 40px thumbnails; `BidMediaGallery` images are not lazy | lazy: fix. Smaller files: decide (D7) | open |
 | W9 | `utils/ownTimeEntries.ts` `fetchMyPayeeIds` | Looked up again, in series, inside 5 time queries (4 identical requests on the Time tab) | fix | open |
-| W10 | `time-tracker/MobileTimeTracker.tsx` | Effect keyed on the whole `user` object reloads on every resume **and swaps the screen for a loader, which unmounts an open entry sheet** (half-typed entry lost on app switch). A 1-second timer re-renders the whole screen for a clock that shows minutes. 500 projects loaded before first paint for one button | fix | open |
+| W10 | `time-tracker/MobileTimeTracker.tsx` | Effect keyed on the whole `user` object reloads on every resume **and swaps the screen for a loader, which unmounts an open entry sheet** (half-typed entry lost on app switch). A 1-second timer re-renders the whole screen for a clock that shows minutes. 500 projects loaded before first paint for one button | fix | reload-on-resume and loader **fixed in PR 4** (B2); the 1-second timer and the 500-project preload are still open |
 | W11 | `useTrainingAssignments`, `EditReceiptDialog`, `useReportTemplates` | `auth.getUser()` on mount/open (Gotcha #63) | fix | open |
 | W12 | `pages/Quotes.tsx` | All quotes then all estimates with every line, one after the other; the realtime listener reloads both behind a full-screen loader on any quote change by anyone | fix (parallel, silent refresh) | open |
 | W13 | `pages/Estimates.tsx` | Three serial requests; line items fetched with every estimate id in the URL and no paging, so it stops at 1,000 rows (list totals could be short) | fix | to verify |
@@ -336,28 +337,28 @@ the auth context hands out a **new `user` object**. Every effect keyed on
 
 | # | Where | What you see on the phone | Call | State |
 |---|---|---|---|---|
-| B1 | `notes/NoteComposer.tsx`, `ProjectNotesTimeline.tsx` edit | Same as T11: the note is cleared before the save is known to have worked | fix | open |
-| B2 | `time-tracker/MobileTimeTracker.tsx` (admins, managers, admin+field, flag-off field workers) | After unlocking the phone or switching back, the tracker flashes "Loading time tracker..." and a half-typed time entry or receipt is gone. Probably also when returning from the camera on Android | fix (`[user?.id]`, never flip the loading flag back on) | open |
+| B1 | `notes/NoteComposer.tsx`, `ProjectNotesTimeline.tsx` edit | Same as T11: the note is cleared before the save is known to have worked | fix | open — goes with T11 in the taps PR |
+| B2 | `time-tracker/MobileTimeTracker.tsx` (admins, managers, admin+field, flag-off field workers) | After unlocking the phone or switching back, the tracker flashes "Loading time tracker..." and a half-typed time entry or receipt is gone. Probably also when returning from the camera on Android | fix (`[user?.id]`, never flip the loading flag back on) | **fixed in PR 4**, verified before/after in the harness |
 | B3 | `contexts/RoleContext.tsx` | Roles are refetched on every resume; one failed request empties them and the app swaps to the wrong role's screens until a full reload | decide (D8 — role/session code) | open |
-| B4 | `pages/Settings.tsx` | Start changing your phone number, glance at a text, come back: the field shows the old value | fix (`[user?.id, isAdmin]`) | open |
-| B5 | `schedule/MobileScheduleView.tsx` + `useScheduleTasks` | A failed background reload replaces the job's task list (and an open note sheet) with "Couldn't load the schedule" although the tasks are still in memory | fix (error card only when there are no tasks) | open |
-| B6 | `pages/Quotes.tsx` | Whole page flashes "Loading quotes..." after status change, attach, save, delete, accept — and on any quote change by anyone (realtime). On `/quotes/new` that wipes the half-typed quote | fix (same as Projects: never set loading back to true) | open |
-| B7 | `QuoteForm.tsx` seed effect (+ `QuoteEditRoute`, `Quotes.tsx`) | Editing a quote, switch to e-mail for the vendor's PDF, come back: every number typed is back to the saved value (the form re-seeds whenever data refetches) | fix (seed once per quote id) | open |
-| B8 | `pages/WorkOrders.tsx` | Blanks to "Loading work orders..." after every action, including cancelling the create dialog | fix | open |
-| B9 | `hooks/useLineItemControl.ts` (Cost Tracking) | Mark a line final / allocate and the page is replaced by "Loading line..." and returns at the top | fix (loading flag only — no calculation touched) | open |
-| B10 | `pages/RoleManagement.tsx` (+ `CreateUserModal`) | Page becomes skeletons after every role change; after creating a user the "copy the temporary password now" screen never shows | fix | open |
+| B4 | `pages/Settings.tsx` | Start changing your phone number, glance at a text, come back: the field shows the old value | fix (`[user?.id, isAdmin]`) | **fixed in PR 4**, verified before/after in the harness |
+| B5 | `schedule/MobileScheduleView.tsx` + `useScheduleTasks` | A failed background reload replaces the job's task list (and an open note sheet) with "Couldn't load the schedule" although the tasks are still in memory | fix (error card only when there are no tasks) | **fixed in PR 4** (same one-line pattern; by reading, not driven in the harness) |
+| B6 | `pages/Quotes.tsx` | Whole page flashes "Loading quotes..." after status change, attach, save, delete, accept — and on any quote change by anyone (realtime). On `/quotes/new` that wipes the half-typed quote | fix (same as Projects: never set loading back to true) | **fixed in PR 4** (same one-line pattern; by reading, not driven in the harness) |
+| B7 | `QuoteForm.tsx` seed effect (+ `QuoteEditRoute`, `Quotes.tsx`) | Editing a quote, switch to e-mail for the vendor's PDF, come back: every number typed is back to the saved value (the form re-seeds whenever data refetches) | fix (seed once per quote id) | **fixed in PR 4**, verified before/after in the harness |
+| B8 | `pages/WorkOrders.tsx` | Blanks to "Loading work orders..." after every action, including cancelling the create dialog | fix | **fixed in PR 4** (same one-line pattern; by reading, not driven in the harness) |
+| B9 | `hooks/useLineItemControl.ts` (Cost Tracking) | Mark a line final / allocate and the page is replaced by "Loading line..." and returns at the top | fix (loading flag only — no calculation touched) | **fixed in PR 4** (same one-line pattern; by reading, not driven in the harness) |
+| B10 | `pages/RoleManagement.tsx` (+ `CreateUserModal`) | Page becomes skeletons after every role change; after creating a user the "copy the temporary password now" screen never shows | fix | **fixed in PR 4** (same one-line pattern; by reading, not driven in the harness) |
 | B11 | `RejectTimeEntryDialog.tsx` (time entries and receipts) | Rejection reason is lost if the reject fails | fix | open |
-| B12 | `useExpensesQuery.ts` / `ExpensesList.tsx` | All Expenses shows "No expenses found" between keystrokes while searching, so the page jumps | fix (keep previous rows while the next search loads) | open |
-| B13 | `pages/Dashboard.tsx` | Refresh replaces the whole dashboard with a loader | fix | open |
-| B14 | `ActivityFeedList.tsx` | "Load more" throws the feed away and scrolls it to the top | fix | open |
+| B12 | `useExpensesQuery.ts` / `ExpensesList.tsx` | All Expenses shows "No expenses found" between keystrokes while searching, so the page jumps | fix (keep previous rows while the next search loads) | **fixed in PR 4**, verified before/after in the harness |
+| B13 | `pages/Dashboard.tsx` | Refresh replaces the whole dashboard with a loader | fix | **fixed in PR 4**, verified before/after in the harness |
+| B14 | `ActivityFeedList.tsx` | "Load more" throws the feed away and scrolls it to the top | fix | **fixed in PR 4** (same one-line pattern; by reading, not driven in the harness) |
 | B15 | `Expenses.tsx`, `TimeEntries.tsx`, `MobileTimeTracker.tsx` tabs | Filters and list state reset when you look at another tab inside the page and come back | decide (D9) | open |
 | B16 | `QuoteForm.tsx` line-item effect | New quote: ticking another line resets the costs already typed on the other lines back to the estimate — can save wrong numbers | decide (D10 — data-entry behaviour) | open |
-| B17 | `useTimeEntries.ts` / `TimeEntriesTable.tsx` | Desktop table blanks and loses scroll after approve / reject / delete | fix | open |
-| B18 | `schedule/ProjectScheduleView.tsx` (desktop Gantt) | Blanks on every task save and on any line-item edit company-wide | fix (never set loading back to true) | open |
-| B19 | `timesheet/TimesheetWeek.tsx` | Team week flashes zero hours when stepping weeks | fix | open |
-| B20 | `contracts/ContractsListView.tsx` | Blanks after deleting a contract | fix | open |
-| B21 | `pages/TrainingViewer.tsx` | Android in a browser tab: rotating restarts the video behind a loader | fix | open |
-| B22 | `ChangeOrdersList.tsx` | A new or edited change order does not appear until you leave and return | fix (reload after the modal saves) | open |
+| B17 | `useTimeEntries.ts` / `TimeEntriesTable.tsx` | Desktop table blanks and loses scroll after approve / reject / delete | fix | **fixed in PR 4** (same one-line pattern; by reading, not driven in the harness) |
+| B18 | `schedule/ProjectScheduleView.tsx` (desktop Gantt) | Blanks on every task save and on any line-item edit company-wide | fix (never set loading back to true) | **fixed in PR 4** (same one-line pattern; by reading, not driven in the harness) |
+| B19 | `timesheet/TimesheetWeek.tsx` | Team week flashes zero hours when stepping weeks | fix | open (low) |
+| B20 | `contracts/ContractsListView.tsx` | Blanks after deleting a contract | fix | **fixed in PR 4** (same one-line pattern; by reading, not driven in the harness) |
+| B21 | `pages/TrainingViewer.tsx` | Android in a browser tab: rotating restarts the video behind a loader | fix | open (low) |
+| B22 | `ChangeOrdersList.tsx` | A new or edited change order does not appear until you leave and return | fix (reload after the modal saves) | **fixed in PR 4** (same one-line pattern; by reading, not driven in the harness) |
 
 Also noted: `use-mobile.tsx` now treats every iOS device, iPads included, as
 mobile — CLAUDE.md Rule 35 still says iPads land on the desktop side.
@@ -422,6 +423,15 @@ Nothing here has been run on a real iPhone or Android phone.
 1. Projects: open a card's ⋮ menu → Edit. It should open straight away, with no full-screen loader in between. Back returns to the list where you were.
 2. Expenses & Invoices → All Expenses: a row's ⋮ menu → View Project. Same: no loader, and Back returns to the expense list with your search still there.
 3. Moving between pages should no longer flash the logo loader as often.
+
+**PR 4 — iPhone (after it is merged and published):**
+
+1. Time Tracker (the tabbed one you see as an admin): start a manual time entry, type a note, switch to another app for a few seconds and come back. The sheet and the note should still be there.
+2. Settings: start changing your phone number, lock the phone, unlock it. The number you typed should still be there.
+3. Expenses & Invoices → All Expenses: type in the search box. The rows should stay on screen while it searches, not flash "No expenses found".
+4. Quotes: change a quote's status from the list. The page should not flash "Loading quotes...".
+5. Open a quote from inside a project → Edit, type in Notes, switch apps for 30 seconds or more, come back. What you typed should still be there. (Do not rely on Save from this screen yet — see decision D3.)
+6. Dashboard: ⋮ → Refresh. The dashboard should stay on screen.
 
 **Things only a real phone can show:**
 

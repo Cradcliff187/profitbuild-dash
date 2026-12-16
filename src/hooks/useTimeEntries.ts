@@ -16,9 +16,12 @@ export const useTimeEntries = (filters: TimeEntryFilters, pageSize: number = 25,
   const [loading, setLoading] = useState(true);
   const [totalCount, setTotalCount] = useState(0);
 
-  const fetchEntries = async () => {
+  // `silent` = a reload of what is already on screen (after approve / reject /
+  // delete). It must not swap the table for "Loading..." and lose its scroll.
+  // A filter or page change is a different set of rows and still shows it.
+  const fetchEntries = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       
       let query = supabase
         .from('expenses')
@@ -213,6 +216,6 @@ export const useTimeEntries = (filters: TimeEntryFilters, pageSize: number = 25,
     statistics,
     loading,
     totalCount,
-    refetch: fetchEntries,
+    refetch: () => fetchEntries(true),
   };
 };

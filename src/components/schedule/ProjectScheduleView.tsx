@@ -141,7 +141,9 @@ export default function ProjectScheduleView({
 
   const loadScheduleTasks = async () => {
     try {
-      setIsLoading(true);
+      // A reload (after a task save, or a line-item change elsewhere) keeps the
+      // chart on screen. The flag starts true, so the loader still shows on
+      // first load (Gotcha #84).
       
       // Save current task order before reload
       const existingOrder = taskOrder.length > 0 ? [...taskOrder] : null;

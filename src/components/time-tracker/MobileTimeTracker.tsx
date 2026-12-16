@@ -121,12 +121,19 @@ export const MobileTimeTracker: React.FC = () => {
   }, [searchParams]);
 
   // Load projects (for the Job FAB) and today's entries on mount
+  // Keyed on the user's id, not the user object: the auth context hands out a
+  // NEW user object every time the app comes back to the front (phone unlock,
+  // switching back from another app, returning from the camera). Keyed on the
+  // object, this reloaded on every resume and — via the loader below — threw
+  // away a half-typed time entry or receipt.
+  const userId = user?.id;
   useEffect(() => {
-    if (user) {
+    if (userId) {
       loadInitialData();
       loadTodayEntries();
     }
-  }, [user]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
 
   // Update current time every second (status row clock)
   useEffect(() => {
@@ -135,7 +142,9 @@ export const MobileTimeTracker: React.FC = () => {
   }, []);
 
   const loadInitialData = async () => {
-    setDataLoading(true);
+    // `dataLoading` starts true and is never set back to true: a reload must not
+    // swap the screen for the loader, which unmounts the timesheet, the receipts
+    // list and any open entry sheet (Gotcha #84).
     try {
       // Load active projects (exclude system projects).
       // `.range(0, 499)` raises the cap from the previous hard-coded `.limit(20)` which

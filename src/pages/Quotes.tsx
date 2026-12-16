@@ -366,7 +366,10 @@ const Quotes = () => {
   const fetchData = async (options?: { silent?: boolean }) => {
     const silent = options?.silent === true;
     try {
-      if (!silent) setLoading(true);
+      // Reloads (after a save, a status change, a realtime nudge) keep what is on
+      // screen. The flag starts true, so the loader still shows on first load —
+      // setting it back to true here swapped the whole page for the loader and
+      // threw away scroll position, open forms and list state (Gotcha #84).
 
       // Fetch quotes with related data
       const { data: quotesData, error: quotesError } = await supabase
