@@ -36,6 +36,21 @@ Resolution via `useDbFeatureFlag('receipt_scan')`; admin UI at `/settings/featur
 ### Rollout plan
 Tom-only until a week of real receipts is in `receipts.ocr_data`. Run the accuracy SQL in the plan doc; flip globally only when totals ≥ 90 % and vendor ≥ 85 %. Provider: OpenAI `gpt-4o` today; add `ANTHROPIC_API_KEY` to switch to Claude.
 
+## Required Note on Time Entries (Dec 2026)
+
+**Flag Name**: `time_entry_note_required`
+**Status**: ❌ **OFF** (row created Dec 16 2026, switched off; Chris turns it on after Publish). No per-user overrides.
+**Last Updated**: December 16, 2026
+
+| Flag | Controls |
+|---|---|
+| `time_entry_note_required` | A note is required on a time entry for any work order (`projects.project_type = 'work_order'`) and for job 225-165. The notes box on the time-entry form says "Required"; if it is left blank, Save opens a pop-up with a text box and saves from there. Same rule on worker add, worker edit, admin add, admin edit, and Copy yesterday / last Friday. Flag off = the form as it was before. |
+
+Resolution via `useDbFeatureFlag('time_entry_note_required')` (wrapped by `useTimeEntryNoteFlag`); admin UI at `/settings/feature-flags`. Summary in CLAUDE.md Rule 50. To add another job to the rule, add its number to `NOTE_REQUIRED_PROJECT_NUMBERS` in `src/utils/timeEntryNoteRule.ts`.
+
+### Rollout plan
+After Publish, turn it on for one person first (a per-user override on `/settings/feature-flags`), log a work-order entry on a phone, then switch it on for everyone. It is a screen rule: the admin weekly grid, CSV import and anything written outside the app are not covered, and nothing in the database enforces it.
+
 ## QuickBooks Integration
 
 **Flag Name**: `quickbooks_auto_sync`

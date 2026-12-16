@@ -266,6 +266,7 @@ Compare to: `ls supabase/migrations/*.sql | wc -l`
 | `field_worker_v2` | ✅ **ON globally** (Oct 27 2026, decided by Chris) | Field-worker experience v2 (Rule 35): five-tab IA, Today project-first hero (Next Stop → "Your last site" fallback), NextStopChip, FieldTimeLanding, no visible timer. Validated end-to-end 2026-07-15 (docs/testing/FIELD_WORKER_V2_VALIDATION_RUNS.md) |
 
 | `receipt_scan` | ✅ **ON globally** (Oct 27 2026, decided by Chris) | AI pre-fill of amount / vendor / date on Add Receipt (Rule 41). Pre-fill only, never gates Save. |
+| `time_entry_note_required` | ❌ **OFF** (row created Dec 16 2026; Chris turns it on after Publish) | A note is required on a time entry for any work order and for job 225-165 (Rule 50). Asked in a pop-up when left blank. |
 
 *(Two more DB rows exist: `quickbooks_integration` has zero code consumers — dormant; `google_drive_import` gates the Drive import.)*
 
@@ -2185,6 +2186,40 @@ every screened form gets a verdict AND a separate fraud call (`clear` / `suspect
 fraud from one sign; don't put a reply-to on a held e-mail; don't change either prompt without a replay; the made-up
 `test_lead` is forced to `clear` on purpose (it proves texts arrive). Still true from Rule 46: the function reads only
 the website's form table.
+
+### 50. A time entry on a work order, or on job 225-165, needs a note (Dec 16 2026, behind `time_entry_note_required`)
+
+Decided by Chris, Dec 16 2026. In the 90 days before, 57 of 66 time entries on work orders had no note. The worker
+can type the note in the form's notes box as before, or leave it and be asked in a pop-up on Save. Flag off is
+exactly the old form.
+
+- **One definition**: [`timeEntryNoteRule.ts`](src/utils/timeEntryNoteRule.ts) (pure, unit-tested).
+  `getNoteRequirement(project, flagOn)` returns `'work_order'` (`projects.project_type = 'work_order'`), `'project'`
+  (number in `NOTE_REQUIRED_PROJECT_NUMBERS`, today `['225-165']`) or `null`. `hasNote()` trims: one character that
+  is not a space is enough. **Adding a job is one line in that array.**
+- **Where it runs**: the shared [`ManualTimeEntrySheet`](src/components/time-entry-form/ManualTimeEntrySheet.tsx),
+  so worker add, worker edit, admin add and admin edit are all covered by one check in `handleSave`. It applies to
+  everyone, and to an old entry with no note when someone edits it. The note is asked **last**: only when worker,
+  project, date and hours would already pass the caller's own checks.
+- **The form**: [`NotesField`](src/components/time-entry-form/fields/NotesField.tsx) shows a "Required" pill and
+  one line saying why. The form reads the job's type with its own small query
+  ([`useTimeEntryNoteRule`](src/hooks/useTimeEntryNoteRule.ts)), not from the picker's list: a worker's picker
+  lists only jobs open today, and an entry being edited may sit on a job that has left it.
+- **The pop-up**: [`NoteRequiredDialog`](src/components/time-entry-form/NoteRequiredDialog.tsx) — its own text
+  box, Back and Save entry. Save entry is off until there is a note. Save entry saves the entry in the same step.
+  Whatever was typed is also written into the form's notes box, so it is still there after Back or a failed save
+  (Gotcha #89).
+- **Copy yesterday / last Friday** ([`CopyDayEntriesSheet`](src/components/field-time/CopyDayEntriesSheet.tsx)):
+  a copy carries the source entry's note. A checked entry that needs a note and has none is marked "Needs a note",
+  and Copy asks for it with the same pop-up, one entry at a time, before anything is copied.
+- **Not covered, on purpose**: the admin weekly grid on Expenses (`TimesheetGridView`, writes its own description),
+  CSV import, and anything written outside the app. **It is a screen rule**: nothing in the database enforces it.
+
+**Pitfalls**: keep the pop-up pinned near the top of the screen (on a phone the keyboard covers the bottom half);
+place it with `inset-x-4 mx-auto`, never a translate (Gotcha #72); keep it above z-60 (Gotcha #73); a tap outside
+must not close it (the second tap of a double tap on Save lands there); the flag is asked for only while a sheet
+is open (`{ ask: open }`, Gotcha #90a); don't decide the rule from the picker's list or from a category. Check:
+`scripts/mobile-harness/note-required.mjs`; unit tests `src/utils/__tests__/timeEntryNoteRule.test.ts`.
 
 ---
 

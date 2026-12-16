@@ -9,6 +9,7 @@ import { LunchSection } from './fields/LunchSection';
 import { HoursDisplay } from './fields/HoursDisplay';
 import { NotesField } from './fields/NotesField';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { useTimeEntryNoteRule } from '@/hooks/useTimeEntryNoteRule';
 import { AlertTriangle, Lock } from 'lucide-react';
 import type { TimeEntryFormInitialValues } from './hooks/useTimeEntryForm';
 
@@ -30,6 +31,12 @@ export interface ManualTimeEntryFormProps {
   rejectionReason?: string;
   /** Called when parent needs current form data (e.g. on Save). */
   onFormDataReady?: (getData: () => TimeEntryFormData) => void;
+  /**
+   * Hands the parent a way to write the notes box. The Save pop-up that asks
+   * for a required note (Rule 50) puts the typed note back here, so the words
+   * are still on the form if the save then fails.
+   */
+  onNotesSetterReady?: (setNotes: (value: string) => void) => void;
   /** When true, worker picker auto-selects current user's payee and is read-only (field worker). */
   restrictToCurrentUser?: boolean;
 }
@@ -95,6 +102,7 @@ export function ManualTimeEntryForm({
   rejectionReason,
   restrictToCurrentUser = false,
   onFormDataReady,
+  onNotesSetterReady,
 }: ManualTimeEntryFormProps) {
   const isMobile = useIsMobile();
   const [selectedProjectNumber, setSelectedProjectNumber] = useState<
@@ -110,6 +118,14 @@ export function ManualTimeEntryForm({
   useEffect(() => {
     onFormDataReady?.(form.getFormData);
   }, [form.getFormData, onFormDataReady]);
+
+  useEffect(() => {
+    onNotesSetterReady?.(form.setNotes);
+  }, [form.setNotes, onNotesSetterReady]);
+
+  // Rule 50: a work order (or a named job) needs a note. Null when the flag is
+  // off, so the notes box is then exactly what it always was.
+  const noteRule = useTimeEntryNoteRule(form.projectId || null);
 
   const effectiveDisabled = disabled || !canEdit;
 
@@ -205,6 +221,7 @@ export function ManualTimeEntryForm({
         value={form.notes}
         onChange={form.setNotes}
         disabled={effectiveDisabled}
+        requiredReason={canEdit ? noteRule.reason : null}
       />
     </div>
   );
