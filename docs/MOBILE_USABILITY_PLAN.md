@@ -31,6 +31,7 @@ it is the hand-off for whoever picks the work up next.
 | 16 | Decision D7 (option 1): receipt photos and bottom-bar job photos stored at 1920px | **Merged** (#250) — new photos only |
 | 17 | Decisions D11 + D12 (chip) + D13 (left alone): PDFs open in the device's viewer on phones; the next-stop bar stays in view on phones | **Merged** (#251) |
 | 18 | App update flow (asked for separately on 2026-12-16; not part of the sweep) | **Merged** — one owner (`src/utils/appUpdate.ts`), one prompt, one Update button that always ends in a reload; the Settings card shows the same state; the app switches by itself when opened, reopened after two minutes away, or on the sign-in page, and never over work in progress. CLAUDE.md Gotcha #99 |
+| 19 | A screen's file that fails to load after a publish ("Importing a module script failed", reported from the iPhone on 2026-12-17) | **In PR** — the page loads again by itself once; if that is not enough, a plain "This screen did not load" screen with a Reload button that ends on the published version. The old Try Again could not fix it. CLAUDE.md Gotcha #99 |
 | — | What is left | No code. On 2026-12-16 Chris left the last calls (D7, D11, D12, D13, D15, D16) to the session; each is recorded under "For Chris to decide". Still open by choice: D7 options 2 and 3 (old photos), the other sticky bars in D12, `viewport-fit` in D13. Everything under "Needs a real phone" is still to do |
 
 **Merged, not yet published or checked on a phone.** The plan was to hold PRs 2–7
@@ -598,6 +599,22 @@ Could not be tested from a cloud session: whether the installed iPhone app repor
 "came back to the app" the way Chromium does, and how fast the hand-over to the new
 version is on a phone. If step 2 does not switch by itself on the iPhone, step 4
 still works; say so and the automatic part can be looked at again.
+
+**A screen that does not load after a publish (PR 19):**
+
+7. On a phone that already has this fix: open the app, publish, then (without closing the
+   app) open a screen you have not opened yet in that session, such as KPI Guide or Time.
+   It should either open normally or reload once and then open. It must never show
+   "Something went wrong / Importing a module script failed".
+8. If "This screen did not load" appears, tap Reload: the app comes back on the new
+   version, on the screen you asked for.
+
+What happened on 2026-12-17, for the record: rcgwork.com was serving the latest build, but
+the phone was still running a build from the afternoon before (the server log shows it
+sending the pre-fix request for job 225-065), so the note was not asked for, and the first
+not-yet-loaded screen it opened asked the server for a file that no longer existed. A phone
+on a build from before this fix can show that old screen once more after a publish; closing
+the app fully and reopening it gets past it.
 
 **Things only a real phone can show:**
 

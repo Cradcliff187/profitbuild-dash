@@ -732,25 +732,136 @@ function onControllerChange(): void {
 }
 
 const MISSING_FILE_KEY = 'rcg-app-update-missing-file';
+/** After loading the page again for a missing file, do not do it again this soon. */
+export const MISSING_FILE_RETRY_GAP_MS = 30_000;
 
 /**
- * A screen's code file could not be loaded. Once a newer version is out, the
- * old page's files are gone from the server, so the only way forward is to load
- * the page again. Not done when something has been edited on this screen, and
- * not twice in a row (then the error is shown as before).
+ * True when the error says a screen's code file could not be loaded. Each
+ * browser words it differently: Safari "Importing a module script failed.",
+ * Chrome "Failed to fetch dynamically imported module", Firefox "error loading
+ * dynamically imported module"; the build tool adds "Unable to preload CSS".
  */
-function onMissingFile(event: Event): void {
-  if (!newWorkerTookOver && state.phase !== 'available') return;
-  if (editedOnPage) return;
+export function isMissingCodeFileError(error: unknown): boolean {
+  const message =
+    typeof error === 'string'
+      ? error
+      : error && typeof (error as { message?: unknown }).message === 'string'
+        ? (error as { message: string }).message
+        : '';
+  if (!message) return false;
+  return /importing a module script failed|dynamically imported module|unable to preload css|loading (css )?chunk [\w-]+ failed|is not a valid javascript mime type/i.test(
+    message,
+  );
+}
+
+/**
+ * May the page be loaded again by itself after a screen's file went missing?
+ * Not over unsaved work, not with no signal (the page might not come back), and
+ * not twice in a row (the second time the person is shown a button instead).
+ */
+export function canReloadForMissingFile(args: {
+  now: number;
+  /** When the page was last loaded again for this reason; 0 for never. */
+  lastReloadAt: number;
+  /** Something typed, picked or dictated on this screen. */
+  workOnScreen: boolean;
+  online: boolean;
+  minGapMs?: number;
+}): boolean {
+  if (args.workOnScreen || !args.online) return false;
+  if (!args.lastReloadAt) return true;
+  return args.now - args.lastReloadAt >= (args.minGapMs ?? MISSING_FILE_RETRY_GAP_MS);
+}
+
+let recoveringMissingFile = false;
+
+/** The page is on its way to being loaded again (shown as "loading", not as an error). */
+export function isPageReloading(): boolean {
+  return reloading || recoveringMissingFile || state.phase === 'updating';
+}
+
+function readMissingFileReload(): number {
   try {
-    const last = Number(window.sessionStorage.getItem(MISSING_FILE_KEY) || 0);
-    if (Date.now() - last < 30_000) return;
-    window.sessionStorage.setItem(MISSING_FILE_KEY, String(Date.now()));
+    return Number(window.sessionStorage.getItem(MISSING_FILE_KEY) || 0) || 0;
   } catch {
-    return;
+    return Date.now(); // cannot remember that it was tried, so do not try
   }
-  event.preventDefault();
+}
+
+async function reloadForMissingFile(): Promise<void> {
+  // If the new version is downloaded and waiting, let it take over first, so
+  // the page that comes back is the new one. Only when this is the only window
+  // (handing over reloads the others). A plain reload otherwise.
+  try {
+    if (!newWorkerTookOver && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
+      const reg = registration ?? (await settle(navigator.serviceWorker.getRegistration(), 1_500)) ?? null;
+      const worker = reg?.waiting ?? null;
+      if (worker && !(await otherWindowsOpen())) {
+        // Marked as asked for, so the hand-over reloads at once (onControllerChange).
+        applying = true;
+        applyingAutomatically = false;
+        await switchToWorker(worker, SWITCH_WAIT_MS);
+      }
+    }
+  } catch {
+    // reload anyway
+  }
   reloadOnce();
+}
+
+/**
+ * A screen's code file could not be loaded. Once a newer version is published
+ * the old page's files are gone from the server, and a phone can also lose its
+ * saved copy of them, so the way forward is to load the page again. This is
+ * the one place that does it (the `vite:preloadError` event and the error
+ * screen both come here).
+ *
+ *  - By itself: once, and only when nothing is typed on the screen and there is
+ *    a signal. Saved files are never cleared without a tap.
+ *  - `byTap` (the Reload button on the error screen): always. With a signal it
+ *    takes the same path as Update, which ends on the published version.
+ *
+ * Returns true when the page is being loaded again.
+ */
+export function recoverFromMissingFile(options: { byTap?: boolean } = {}): boolean {
+  if (typeof window === 'undefined') return false;
+  if (isPageReloading()) return true;
+  const online = navigator.onLine !== false;
+  if (options.byTap) {
+    if (online) void applyUpdate();
+    else reloadOnce();
+    return true;
+  }
+  const now = Date.now();
+  if (
+    !canReloadForMissingFile({
+      now,
+      lastReloadAt: readMissingFileReload(),
+      workOnScreen: editedOnPage || hasWrittenText(),
+      online,
+    })
+  ) {
+    return false;
+  }
+  try {
+    window.sessionStorage.setItem(MISSING_FILE_KEY, String(now));
+  } catch {
+    return false;
+  }
+  // When an update is known about, the next load can say whether it took.
+  if (state.phase === 'available') writeAttempt({ from: CURRENT_VERSION, at: now });
+  recoveringMissingFile = true;
+  void reloadForMissingFile();
+  return true;
+}
+
+/**
+ * The build tool's signal that a screen's file failed to load. The error is
+ * left to travel on, so the screen that asked for the file shows "loading"
+ * (or the Reload button) instead of something half-drawn.
+ */
+function onMissingFile(): void {
+  recoverFromMissingFile();
 }
 
 // ------------------------------------------------------------------- start

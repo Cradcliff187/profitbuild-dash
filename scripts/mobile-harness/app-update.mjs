@@ -152,6 +152,50 @@ function countLoads(page) {
 const promptButton = (page) =>
   page.locator('[data-sonner-toast]').filter({ hasText: PROMPT_WORDS }).locator('button[data-action]').first();
 
+/** What the page shows after a screen's file failed to load. */
+const missingScreen = (page) =>
+  page
+    .evaluate(() => {
+      const card = document.querySelector('[data-testid="missing-file-screen"]');
+      const button = card?.querySelector('button');
+      const box = button?.getBoundingClientRect();
+      const text = (document.body.innerText || '').replace(/\s+/g, ' ');
+      return {
+        card: !!card,
+        loading: !!document.querySelector('[data-testid="missing-file-reloading"]'),
+        oldError: /something went wrong/i.test(text),
+        tryAgain: [...document.querySelectorAll('button')].some((b) => /^try again$/i.test((b.innerText || '').trim())),
+        button: button ? (button.innerText || '').trim() : null,
+        buttonHeight: box ? Math.round(box.height) : 0,
+        text: card ? (card.innerText || '').replace(/\s+/g, ' ').trim() : '',
+      };
+    })
+    .catch(() => ({ card: false, loading: true })); // the page is between loads
+
+/** Answers "Not found" for one of the app's files while `state.on` (then `once` switches it off). */
+function missingFile(pattern, { once = false } = {}) {
+  const state = { on: false, hits: 0 };
+  return {
+    state,
+    prepare: async (context) => {
+      await context.route(pattern, (route) => {
+        if (!state.on) return route.continue();
+        state.hits += 1;
+        if (once) state.on = false;
+        return route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found' });
+      });
+    },
+  };
+}
+
+const onScreen = (page, pathname, words) =>
+  page
+    .evaluate(
+      ([p, w]) => location.pathname === p && new RegExp(w, 'i').test(document.body.innerText || '') && !document.querySelector('[data-testid="missing-file-screen"]'),
+      [pathname, words],
+    )
+    .catch(() => false);
+
 // -------------------------------------------------- part 1: faked version
 
 /** Answers /version.json from `server`; `mode` 'offline' fails the request. */
@@ -361,53 +405,123 @@ async function partOne() {
     await app.close();
   }
 
-  // ---- a screen's code file is gone (the old build's files leave the server)
-  {
-    const missingFile = (page) =>
-      page
-        .evaluate(() => {
-          const event = new Event('vite:preloadError', { cancelable: true });
-          window.dispatchEvent(event);
-          return event.defaultPrevented;
-        })
-        .catch(() => true); // the page was already reloading
+  // ---- a screen's file cannot be loaded (a newer build was published and this
+  //      page is the old one: "Importing a module script failed" on an iPhone)
+  const guide = /\/src\/pages\/KPIGuide\.tsx/;
+  const openWith = async ({ role = 'admin', device = PHONE, startPath = '/', file, once = false }) => {
+    const server = { version: null, asked: 0, mode: 'ok' }; // the page knows of no newer version
+    const gone = missingFile(file, { once });
+    const app = await openApp({
+      role,
+      device,
+      path: startPath,
+      prepare: async (context) => {
+        await fakeVersion(server)(context);
+        await gone.prepare(context);
+      },
+    });
+    await app.page.waitForFunction(() => (document.querySelector('#root')?.children.length || 0) > 0, null, { timeout: 30000 });
+    await app.page.waitForTimeout(1500);
+    return { ...app, gone, server };
+  };
 
-    const server = { version: null, asked: 0, mode: 'ok' };
-    const app = await openApp({ role: 'admin', device: PHONE, path: '/settings', prepare: fakeVersion(server) });
-    const { page } = app;
-    await page.waitForSelector('[data-testid="app-update-row"]', { timeout: 30000 });
-    server.version = (await row(page)).version;
-    await page.clock.fastForward(4500);
-    await waitFor(page, () => row(page), (v) => v.phase === 'current');
+  for (const [device, where] of [
+    [PHONE, 'phone'],
+    [DESKTOP, 'desktop'],
+  ]) {
+    // The file stays missing: one reload by itself, then a plain screen with a button.
+    const app = await openWith({ device, file: guide });
+    const { page, gone } = app;
+    await page.keyboard.press('Shift'); // someone is using the app
     const loads = countLoads(page);
-    let handled = await missingFile(page);
-    await page.waitForTimeout(1200);
-    check('a code file fails with no new version out: no reload (the error shows as before)', handled === false && loads.loads === 0, `handled ${handled}, reloads ${loads.loads}`);
+    gone.state.on = true;
+    await goInApp(page, '/kpi-guide');
+    await waitFor(page, () => missingScreen(page), (v) => v.card && !v.loading, 20000, 200);
+    await page.waitForTimeout(800);
+    const seen = await missingScreen(page);
+    check(`admin, ${where}: a screen's file cannot be loaded: the app loads again by itself, once`, loads.loads === 1, `reloads ${loads.loads}, file asked for ${gone.state.hits} times`);
+    check(
+      `... still missing: a plain "did not load" screen with a Reload button (no dead "Try Again")`,
+      seen.card && !seen.oldError && !seen.tryAgain && seen.button === 'Reload',
+      seen.text || JSON.stringify(seen),
+    );
+    check('... the button is at least 44px tall', seen.buttonHeight >= 44, `${seen.buttonHeight}px`);
+    await shot(page, `missing-file-${where}`);
+    gone.state.on = false;
+    await page.getByTestId('missing-file-screen').getByRole('button', { name: 'Reload' }).click();
+    await waitFor(page, async () => loads.loads, (v) => v >= 2, 15000);
+    const landed = await waitFor(page, () => onScreen(page, '/kpi-guide', 'total measures'), (v) => v, 25000, 300);
+    check('... Reload loads the page again and opens the screen that was asked for', landed && loads.loads === 2, `reloads ${loads.loads}`);
+    await app.close();
+  }
 
-    server.version = NEWER;
-    await page.clock.fastForward(61_000);
-    await comeBack(page);
-    await waitFor(page, () => row(page), (v) => v.phase === 'available');
-    const field = page.locator('input[type="text"], input:not([type])').first();
-    await field.click();
-    await field.pressSequentially('Sam');
-    handled = await missingFile(page);
+  {
+    // The file is missing once (the usual case: the page that comes back is the new one).
+    const app = await openWith({ file: guide, once: true });
+    const { page, gone } = app;
+    await page.keyboard.press('Shift');
+    const loads = countLoads(page);
+    gone.state.on = true;
+    await goInApp(page, '/kpi-guide');
+    const landed = await waitFor(page, () => onScreen(page, '/kpi-guide', 'total measures'), (v) => v, 25000, 300);
+    const after = await missingScreen(page);
+    check('admin, phone: missing once: the screen opens after one reload, with no tap', landed && loads.loads === 1 && !after.card && !after.oldError, `reloads ${loads.loads}`);
+    await app.close();
+  }
+
+  {
+    // When the app must NOT load the page again by itself.
+    const failNow = (page) => page.evaluate(() => window.dispatchEvent(new Event('vite:preloadError', { cancelable: true }))).catch(() => {});
+    const app = await openWith({ startPath: '/settings', file: guide });
+    const { page } = app;
+    await page.waitForSelector('#phone', { timeout: 30000 });
+    const loads = countLoads(page);
+    await page.locator('#phone').click();
+    await page.locator('#phone').pressSequentially('513');
+    await failNow(page);
     await page.waitForTimeout(1200);
-    check('... with a new version out but text typed on the screen: no reload', handled === false && loads.loads === 0, `handled ${handled}, reloads ${loads.loads}`);
+    check('text typed on the screen: a failed file does not reload the page', loads.loads === 0, `reloads ${loads.loads}`);
+    const kept = await page.locator('#phone').inputValue().catch(() => '');
+    check('... and what was typed is still there', kept === '513', `value "${kept}"`);
 
     await goInApp(page, '/');
     await page.waitForTimeout(600);
-    handled = await missingFile(page);
-    await waitFor(page, async () => loads.loads, (v) => v >= 1, 8000);
-    check('... on a screen with nothing typed: the app loads again, once', loads.loads === 1, `reloads ${loads.loads}`);
+    await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false }));
+    await failNow(page);
+    await page.waitForTimeout(1200);
+    check('no signal: a failed file does not reload the page (it might not come back)', loads.loads === 0, `reloads ${loads.loads}`);
 
-    // Straight after that reload the same failure must not reload again.
+    await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true }));
+    await failNow(page);
+    await waitFor(page, async () => loads.loads, (v) => v >= 1, 8000);
+    check('nothing typed, signal back: the page loads again, once', loads.loads === 1, `reloads ${loads.loads}`);
     await page.waitForTimeout(1500);
-    await page.clock.fastForward(4500);
-    await waitFor(page, () => prompts(page), (v) => v.length > 0, 8000);
-    handled = await missingFile(page);
+    await failNow(page);
     await page.waitForTimeout(1500);
-    check('... and not a second time straight after', handled === false && loads.loads === 1, `handled ${handled}, reloads ${loads.loads}`);
+    check('... and not a second time straight after', loads.loads === 1, `reloads ${loads.loads}`);
+    await app.close();
+  }
+
+  {
+    // Field worker on a phone, tapping a tab whose file is missing once.
+    const app = await openWith({ role: 'field', file: /\/src\/pages\/MyProjects\.tsx/, once: true });
+    const { page, gone } = app;
+    await page.keyboard.press('Shift');
+    const loads = countLoads(page);
+    gone.state.on = true;
+    const tab = page.locator('a[href="/my-projects"]').first();
+    if (await tab.count()) await tab.click();
+    else await goInApp(page, '/my-projects');
+    await waitFor(page, async () => loads.loads, (v) => v >= 1, 15000);
+    const landed = await waitFor(
+      page,
+      () => page.evaluate(() => location.pathname === '/my-projects' && (document.querySelector('#root')?.innerText || '').length > 40 && !/something went wrong|did not load/i.test(document.body.innerText || '')).catch(() => false),
+      (v) => v,
+      25000,
+      300,
+    );
+    check('field worker, phone: a tab whose file is missing opens after one reload, with no tap', landed && loads.loads === 1 && gone.state.hits === 1, `reloads ${loads.loads}`);
+    await shot(page, 'missing-file-field');
     await app.close();
   }
 
@@ -499,8 +613,13 @@ const TYPES = {
 /** Serves one of several build folders; `publish(i)` switches which one. */
 async function startSite(dirs, port = Number(process.env.UPDATE_PORT || 5330)) {
   let root = dirs[0];
+  let holdWorker = false;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
+    if (holdWorker && url.pathname === '/sw.js') {
+      res.writeHead(503);
+      return res.end('busy');
+    }
     let file = path.join(root, decodeURIComponent(url.pathname));
     if (!file.startsWith(root)) {
       res.writeHead(403);
@@ -524,6 +643,10 @@ async function startSite(dirs, port = Number(process.env.UPDATE_PORT || 5330)) {
     url: `http://127.0.0.1:${port}`,
     publish: (i) => {
       root = dirs[i];
+    },
+    /** While held, a phone cannot download the new version in the background. */
+    holdWorkerFile: (on) => {
+      holdWorker = on;
     },
     close: () => server.close(),
   };
@@ -892,6 +1015,103 @@ async function partTwo(dirs) {
     // app ends up afterwards says nothing. What matters: it reached the sign-in
     // page, reloaded there without a tap, and came back on the new build.)
     check('signed out: the sign-in page switches to the new build by itself', sawSignIn && loads.loads >= 1 && (await running(page)) === 1, `reached sign-in ${sawSignIn}, ${loads.loads} reload, no tap`);
+  });
+
+  // ---- 13-15. A screen's file is gone: the old build's files have left the
+  //      server and are no longer in the phone's saved copy. On an iPhone this
+  //      read "Importing a module script failed", with a Try Again that did nothing.
+  const screenFileA = fs.readdirSync(path.join(dirs[0], 'assets')).find((f) => /^KPIGuide-.*\.js$/.test(f)) || '';
+  const forgetSavedFile = (page, name) =>
+    page.evaluate(async (n) => {
+      let removed = 0;
+      for (const key of await caches.keys()) {
+        const cache = await caches.open(key);
+        for (const request of await cache.keys()) {
+          if (request.url.includes(n)) {
+            await cache.delete(request);
+            removed += 1;
+          }
+        }
+      }
+      return removed;
+    }, name);
+  /** Follows the page until it is on build B showing the KPI guide; notes what was on screen on the way. */
+  const followToGuide = async (page, ms = 40000) => {
+    const seen = { oldError: false, card: false, landed: false };
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+      const s = await missingScreen(page);
+      seen.oldError = seen.oldError || !!s.oldError;
+      seen.card = seen.card || !!s.card;
+      if ((await running(page)) === 1 && (await onScreen(page, '/kpi-guide', 'total measures'))) {
+        seen.landed = true;
+        break;
+      }
+      await page.waitForTimeout(300);
+    }
+    return seen;
+  };
+
+  await scenario("a screen's file is gone", {}, async (page) => {
+    await useTheApp(page);
+    site.publish(1);
+    const removed = await forgetSavedFile(page, screenFileA);
+    const loads = countLoads(page);
+    await goInApp(page, '/kpi-guide');
+    const seen = await followToGuide(page);
+    check(`a screen's file is gone from the phone and the server: no dead "Something went wrong" screen`, removed >= 1 && !seen.oldError, `removed ${removed} saved file`);
+    check('... the app loads again by itself and ends on the new build, on the screen that was asked for', seen.landed && loads.loads >= 1, `${loads.loads} reloads, no tap`);
+  });
+
+  await scenario("a screen's file is gone and the new version cannot be downloaded", {}, async (page) => {
+    await useTheApp(page);
+    site.holdWorkerFile(true);
+    site.publish(1);
+    await forgetSavedFile(page, screenFileA);
+    const loads = countLoads(page);
+    await goInApp(page, '/kpi-guide');
+    await waitFor(page, () => missingScreen(page), (v) => (v.card && !v.loading) || v.oldError, 25000, 250);
+    await page.waitForTimeout(1500);
+    const seen = await missingScreen(page);
+    check(
+      '... when the new version cannot be downloaded in the background: one reload, then a plain screen with a Reload button',
+      loads.loads === 1 && seen.card && !seen.oldError && !seen.tryAgain && seen.button === 'Reload' && seen.buttonHeight >= 44,
+      `reloads ${loads.loads}; ${seen.text || JSON.stringify(seen)}`,
+    );
+    await shot(page, 'sw-missing-file');
+    site.holdWorkerFile(false);
+    const button = page.getByTestId('missing-file-screen').getByRole('button', { name: 'Reload' });
+    const tapped = (await button.count()) > 0;
+    if (tapped) await button.click();
+    else await page.getByRole('button', { name: /^try again$/i }).first().click().catch(() => {});
+    const after = await followToGuide(page, 30000);
+    check('... Reload ends on the new build, on the screen that was asked for', tapped && after.landed, `${loads.loads} reloads`);
+    site.holdWorkerFile(false);
+  });
+  site.holdWorkerFile(false);
+
+  await scenario('the new version took over under an open page', {}, async (page) => {
+    await useTheApp(page);
+    site.publish(1);
+    await comeBack(page);
+    await waitFor(page, () => worker(page).catch(() => ({})), (w) => w.waiting === 'installed', 20000, 300);
+    await useTheApp(page);
+    const loads = countLoads(page);
+    // Another window of the app takes the update: the saved files under this page are replaced.
+    await page.evaluate(async () => {
+      const r = await navigator.serviceWorker.getRegistration();
+      r?.waiting?.postMessage({ type: 'SKIP_WAITING' });
+    });
+    await waitFor(page, () => worker(page).catch(() => ({})), (w) => !w.waiting && w.active === 'activated', 10000, 300);
+    await page.waitForTimeout(1500);
+    const kept = loads.loads === 0 && (await running(page)) === 0;
+    await goInApp(page, '/kpi-guide');
+    const seen = await followToGuide(page, 30000);
+    check(
+      'the new version took over under an open page (someone was using it): opening another screen lands on the new build, on that screen',
+      kept && !seen.oldError && seen.landed,
+      `page kept first: ${kept}; ${loads.loads} reload, no tap`,
+    );
   });
 
   site.close();
