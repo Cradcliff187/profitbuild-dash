@@ -2,6 +2,8 @@ import React from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from './button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './card';
+import { MissingFileScreen } from '@/components/MissingFileScreen';
+import { isMissingCodeFileError } from '@/utils/appUpdate';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -33,6 +35,12 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
   render() {
     if (this.state.hasError) {
+      // A screen's code file could not be loaded (a newer version is out).
+      // Resetting cannot fix that: the page has to be loaded again.
+      if (isMissingCodeFileError(this.state.error)) {
+        return <MissingFileScreen error={this.state.error} />;
+      }
+
       if (this.props.fallback) {
         const FallbackComponent = this.props.fallback;
         return <FallbackComponent error={this.state.error} retry={this.handleRetry} />;

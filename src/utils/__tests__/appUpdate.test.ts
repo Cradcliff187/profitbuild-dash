@@ -4,9 +4,12 @@ import {
   AUTO_CHECK_GAP_MS,
   AWAY_BEFORE_QUIET_MS,
   FILE_PICKER_GUARD_MS,
+  MISSING_FILE_RETRY_GAP_MS,
   QUIET_WINDOW_MS,
   REMIND_AFTER_MS,
+  canReloadForMissingFile,
   hasWrittenText,
+  isMissingCodeFileError,
   isQuietMoment,
   isReopening,
   isUpdateAvailable,
@@ -200,5 +203,50 @@ describe('hasWrittenText (a note dictated or pasted in, not typed)', () => {
   it('ignores text boxes that only display something', () => {
     expect(hasWrittenText(page('<textarea disabled>saved note</textarea>'))).toBe(false);
     expect(hasWrittenText(page('<textarea readonly>saved note</textarea>'))).toBe(false);
+  });
+});
+
+describe("isMissingCodeFileError (a screen's code file could not be loaded)", () => {
+  it('knows each browser\'s wording', () => {
+    // iPhone / Safari, exactly as on the screenshot from Dec 17 2026
+    expect(isMissingCodeFileError(new TypeError('Importing a module script failed.'))).toBe(true);
+    expect(
+      isMissingCodeFileError(new TypeError('Failed to fetch dynamically imported module: https://rcgwork.com/assets/TimesheetWeek-abc123.js')),
+    ).toBe(true);
+    expect(isMissingCodeFileError(new TypeError('error loading dynamically imported module: https://rcgwork.com/assets/x.js'))).toBe(true);
+    expect(isMissingCodeFileError(new Error('Unable to preload CSS for /assets/index-abc.css'))).toBe(true);
+    expect(isMissingCodeFileError(new TypeError("'text/html' is not a valid JavaScript MIME type."))).toBe(true);
+    expect(isMissingCodeFileError('Loading chunk 12 failed.')).toBe(true);
+  });
+
+  it('leaves every other error alone', () => {
+    expect(isMissingCodeFileError(new TypeError("Cannot read properties of undefined (reading 'map')"))).toBe(false);
+    expect(isMissingCodeFileError(new Error('Failed to fetch'))).toBe(false); // a data request, not a code file
+    expect(isMissingCodeFileError(new Error(''))).toBe(false);
+    expect(isMissingCodeFileError(undefined)).toBe(false);
+    expect(isMissingCodeFileError(null)).toBe(false);
+    expect(isMissingCodeFileError({})).toBe(false);
+  });
+});
+
+describe('canReloadForMissingFile (may the page load again by itself)', () => {
+  const ok = { now: NOW, lastReloadAt: 0, workOnScreen: false, online: true };
+
+  it('yes the first time, when nothing is typed and there is a signal', () => {
+    expect(canReloadForMissingFile(ok)).toBe(true);
+  });
+
+  it('never over something typed or dictated on the screen', () => {
+    expect(canReloadForMissingFile({ ...ok, workOnScreen: true })).toBe(false);
+  });
+
+  it('never with no signal: the page might not come back', () => {
+    expect(canReloadForMissingFile({ ...ok, online: false })).toBe(false);
+  });
+
+  it('not twice in a row: the second time the person gets the Reload button', () => {
+    expect(canReloadForMissingFile({ ...ok, lastReloadAt: NOW - 2_000 })).toBe(false);
+    expect(canReloadForMissingFile({ ...ok, lastReloadAt: NOW - (MISSING_FILE_RETRY_GAP_MS - 1) })).toBe(false);
+    expect(canReloadForMissingFile({ ...ok, lastReloadAt: NOW - MISSING_FILE_RETRY_GAP_MS })).toBe(true);
   });
 });
