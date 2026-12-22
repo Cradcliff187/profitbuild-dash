@@ -5,24 +5,87 @@ import {
   ImportResult,
   EnrichedLineItem,
   ExtractedLineItem,
+  ImportMode,
   ItemCategory,
 } from '@/types/importTypes';
-import { extractBudgetSheet } from '@/lib/budgetSheetParser';
+import { extractBudgetSheet, findHeaderRow, mapColumns } from '@/lib/budgetSheetParser';
 
 // =============================================================================
 // FILE PARSING
 // =============================================================================
 
 export async function parseUploadedFile(file: File): Promise<Grid> {
+  const sheets = await parseUploadedSheets(file);
+  return pickBudgetSheet(sheets, 'estimate').grid;
+}
+
+/** Every tab of the uploaded file as a grid (a CSV is one unnamed tab). */
+export async function parseUploadedSheets(file: File): Promise<Grid[]> {
   const fileName = file.name.toLowerCase();
-  
+
   if (fileName.endsWith('.csv')) {
-    return parseCSVFile(file);
+    return [await parseCSVFile(file)];
   } else if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls')) {
     return parseExcelFile(file);
   }
-  
+
   throw new Error('Unsupported file type. Use .csv, .xlsx, or .xls');
+}
+
+/** True when a tab has a budget-sheet header row with an item column and at least one cost column. */
+export function isBudgetSheet(grid: Grid): boolean {
+  const header = findHeaderRow(grid);
+  if (!header) return false;
+  const { columns } = mapColumns(grid, header.rowIndex);
+  return columns.itemCol !== -1 && (columns.laborCol !== null || columns.materialCol !== null || columns.subCol !== null);
+}
+
+/**
+ * Choose the tab to read from a workbook.
+ *
+ * RCG project workbooks put the Proposal on tab 1 and the budget sheet on a later tab, so
+ * "first tab" (the old behavior) imported nothing. Every tab is checked for a budget-sheet
+ * header; among those, a tab named like a budget sheet wins, and for a change order a tab
+ * named like a change-order budget wins. `preferred` is the reader's own pick from the modal.
+ */
+export function pickBudgetSheet(
+  sheets: Grid[],
+  mode: ImportMode,
+  preferred?: string | null
+): { grid: Grid; candidates: string[] } {
+  if (sheets.length === 0) throw new Error('The file has no sheets');
+  // A CSV (or a one-tab workbook) is read as-is: the parser reports a missing header itself.
+  if (sheets.length === 1) return { grid: sheets[0], candidates: [] };
+
+  const candidates = sheets.filter(isBudgetSheet);
+  if (candidates.length === 0) {
+    throw new Error(
+      'No budget sheet tab found in this workbook. The import needs a tab with Item, Labor, Material, Sub and Markup columns.'
+    );
+  }
+  const names = candidates.map(g => g.sheetName || '');
+
+  if (preferred) {
+    const hit = candidates.find(g => g.sheetName === preferred);
+    if (hit) return { grid: hit, candidates: names };
+  }
+
+  const score = (g: Grid): number => {
+    const name = (g.sheetName || '').toLowerCase();
+    const isBudget = name.includes('budget');
+    const isChange = name.includes('change');
+    if (mode === 'change_order') {
+      if (isBudget && isChange) return 4;
+      if (isBudget) return 2;
+      return isChange ? 1 : 0;
+    }
+    if (isBudget && !isChange) return 4;
+    if (isBudget) return 2;
+    return isChange ? 0 : 1;
+  };
+  // Highest score wins; ties go to the earlier tab (sort is stable).
+  const ranked = candidates.slice().sort((a, b) => score(b) - score(a));
+  return { grid: ranked[0], candidates: names };
 }
 
 async function parseCSVFile(file: File): Promise<Grid> {
@@ -59,24 +122,25 @@ async function parseCSVFile(file: File): Promise<Grid> {
   });
 }
 
-async function parseExcelFile(file: File): Promise<Grid> {
+async function parseExcelFile(file: File): Promise<Grid[]> {
   const XLSX = await import('xlsx');
-  
+
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (e) => {
       try {
         const data = new Uint8Array(e.target?.result as ArrayBuffer);
         const workbook = XLSX.read(data, { type: 'array' });
-        const sheet = workbook.Sheets[workbook.SheetNames[0]];
-        const rows: string[][] = XLSX.utils.sheet_to_json(sheet, {
-          header: 1,
-          raw: false,
-          defval: '',
+        const grids: Grid[] = workbook.SheetNames.map((sheetName) => {
+          const rows: string[][] = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], {
+            header: 1,
+            raw: false,
+            defval: '',
+          });
+          const colCount = rows.length > 0 ? Math.max(...rows.map(r => r.length)) : 0;
+          return { rows, rowCount: rows.length, colCount, sheetName };
         });
-        
-        const colCount = Math.max(...rows.map(r => r.length));
-        resolve({ rows, rowCount: rows.length, colCount });
+        resolve(grids);
       } catch {
         reject(new Error('Failed to parse Excel file'));
       }
@@ -127,6 +191,10 @@ export interface ImportOptions {
   useLLMEnrichment?: boolean;
   laborBillingRate?: number;
   laborActualRate?: number;
+  /** 'estimate' (default) or 'change_order' - which rows of the sheet this import takes. */
+  mode?: ImportMode;
+  /** Workbook tab to read; when omitted the budget tab is found by its header. */
+  sheetName?: string | null;
 }
 
 /**
@@ -147,13 +215,24 @@ export async function importBudgetSheet(
   file: File,
   options: ImportOptions = {}
 ): Promise<ImportResult> {
-  const { useLLMEnrichment = false, laborBillingRate = 75, laborActualRate = 35 } = options;
+  const {
+    useLLMEnrichment = false,
+    laborBillingRate = 75,
+    laborActualRate = 35,
+    mode = 'estimate',
+    sheetName = null,
+  } = options;
 
-  // Step 1: Parse file to grid
-  const grid = await parseUploadedFile(file);
+  // Step 1: Parse every tab and find the budget sheet (not "whatever tab is first")
+  const sheets = await parseUploadedSheets(file);
+  const { grid, candidates } = pickBudgetSheet(sheets, mode, sheetName);
 
-  // Step 2: Deterministic extraction
-  const extraction = extractBudgetSheet(grid);
+  // Step 2: Deterministic extraction, checked against the sheet's own Total Cost
+  const raw = extractBudgetSheet(grid, { mode });
+  const extraction: ExtractionResult = {
+    ...raw,
+    metadata: { ...raw.metadata, sheetName: grid.sheetName ?? null, sheetCandidates: candidates },
+  };
 
   if (!extraction.success) {
     return {

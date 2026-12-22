@@ -6,6 +6,11 @@ import {
   ExtractionResult,
   ImportWarning,
   CostComponent,
+  ExcludedRow,
+  RowIssue,
+  ImportMode,
+  LineSection,
+  SheetCheck,
 } from '@/types/importTypes';
 
 // =============================================================================
@@ -501,10 +506,383 @@ export function validateTotals(
 }
 
 // =============================================================================
+// BLOCK SCAN: SECTIONS + SHEET-TOTAL CHECK (Dec 2026)
+// =============================================================================
+//
+// The legacy region detector (detectTableRegion) stops at the first gap or at a
+// "Contingency" row. On real RCG budget sheets that silently dropped everything
+// below it: change-order rows added lower in the same block, and every line
+// after a contingency row. Nothing compared the result with the sheet's own
+// "Total Cost", so a short import looked exactly like a good one.
+//
+// The block scan reads the WHOLE budget block (header row down to the row that
+// carries "Total Cost"), puts every priced row in a section, and then proves the
+// read against the sheet's own total. Rows are never dropped silently: anything
+// not imported is returned in metadata.excluded.
+
+/** Markers that end the budget block. "contingency" is NOT one: it is a row inside the block. */
+const BLOCK_END_MARKERS = STOP_MARKERS.filter(m => m !== 'contingency');
+
+const SECTION_LABEL_CHANGE_ORDER = /^\s*(change\s*orders?|c\.?\s*o\.?)\s*(#?\s*\d+)?\s*:?\s*$/i;
+const SECTION_LABEL_ALTERNATE = /^\s*(add\s+)?alt(ernate)?s?\.?\s*:?\s*$/i;
+const NAME_CHANGE_ORDER = /^\s*(change\s*order|c\.?o\.?\s*#?\d|c\.o\.)/i;
+const NAME_ALTERNATE = /^\s*(add\s+)?alt(ernate)?\b\.?/i;
+const NAME_CONTINGENCY = /contingenc/i;
+
+const SECTIONS: LineSection[] = ['base', 'contingency', 'change_order', 'alternate'];
+const MATCH_TOLERANCE = 1; // dollars: sheets round, we don't fail an import over cents
+const MAX_BLOCK_ROWS = 300;
+
+interface BlockRow {
+  rowIndex: number;      // 0-indexed grid row
+  name: string;
+  section: LineSection;
+  cost: number;
+  unnamed: boolean;
+}
+
+function rowParts(row: string[], columns: BudgetColumns): [number, number, number] {
+  const v = (c: number | null) => (c !== null ? parseCurrency(row[c] || '') || 0 : 0);
+  return [v(columns.laborCol), v(columns.materialCol), v(columns.subCol)];
+}
+
+function rowCosts(row: string[], columns: BudgetColumns): number {
+  const [labor, material, sub] = rowParts(row, columns);
+  return labor + material + sub;
+}
+
+/**
+ * First row after the header that ends the budget block, or null when the sheet
+ * has no such marker (then the legacy gap-based detector is used).
+ * A marker word inside the ITEM cell of a priced row ("Misc expenses  $500") is a
+ * line item, not the end of the block.
+ */
+export function findBlockEnd(grid: Grid, headerRowIndex: number, columns: BudgetColumns): number | null {
+  const last = Math.min(grid.rowCount, headerRowIndex + 1 + MAX_BLOCK_ROWS);
+  for (let i = headerRowIndex + 1; i < last; i++) {
+    const row = grid.rows[i] || [];
+    const rowText = row.join(' ').toLowerCase();
+    const marker = BLOCK_END_MARKERS.find(m => rowText.includes(m));
+    if (!marker) continue;
+    const itemCell = (columns.itemCol >= 0 ? row[columns.itemCol] || '' : '').toLowerCase();
+    if (itemCell.includes(marker) && rowCosts(row, columns) > 0.005) continue;
+    return i;
+  }
+  return null;
+}
+
+/** The sheet's own "Total Cost": the number under that label (same column, next row or two). */
+export function readSheetTotalCost(grid: Grid, blockEndRow: number): { total: number | null; col: number | null } {
+  const row = grid.rows[blockEndRow] || [];
+  const col = row.findIndex(c => normalize(c || '') === 'total cost');
+  if (col === -1) return { total: null, col: null };
+  for (let r = blockEndRow + 1; r <= blockEndRow + 2 && r < grid.rowCount; r++) {
+    const value = parseCurrency((grid.rows[r] || [])[col] || '');
+    if (value !== null && value > 0) return { total: round2(value), col };
+  }
+  return { total: null, col };
+}
+
+/** Amounts the totals block lists as "Alternate N" (same column as Total Cost). */
+function readAlternateAmounts(grid: Grid, blockEndRow: number, totalCol: number | null): number[] {
+  if (totalCol === null) return [];
+  const amounts: number[] = [];
+  for (let r = blockEndRow + 1; r <= blockEndRow + 14 && r < grid.rowCount; r++) {
+    const row = grid.rows[r] || [];
+    if (!row.some(c => NAME_ALTERNATE.test(c || ''))) continue;
+    const value = parseCurrency(row[totalCol] || '');
+    if (value !== null && value > 0) amounts.push(round2(value));
+  }
+  return amounts;
+}
+
+/** Put every priced row between the header and the block end into a section. */
+export function classifyBlockRows(
+  grid: Grid,
+  columns: BudgetColumns,
+  startRow: number,
+  blockEndRow: number,
+  totalCol: number | null
+): BlockRow[] {
+  const rows: BlockRow[] = [];
+  let current: LineSection = 'base';
+  // Column sums of the priced rows so far: all of them, and since the last sums row. A row with
+  // no description whose labor / material / sub cells equal either set is the sheet's own
+  // column-totals row (every RCG budget sheet has one above "Total Cost"), not a line item.
+  const running: [number, number, number] = [0, 0, 0];
+  const sinceSums: [number, number, number] = [0, 0, 0];
+  // Some sheets total only the Labor column, so a blank cell in the sums row is allowed; every
+  // cell that IS filled must equal that column's sum. (If this ever skips a real line, the
+  // sheet-total check below reports the mismatch - it cannot pass silently.)
+  const sameParts = (a: [number, number, number], b: [number, number, number]) =>
+    a.some(value => value > 0.005) && a.every((value, k) => value <= 0.005 || Math.abs(value - b[k]) <= 0.5);
+
+  for (let i = startRow; i < blockEndRow; i++) {
+    const row = grid.rows[i] || [];
+    const itemCell = (columns.itemCol >= 0 ? row[columns.itemCol] || '' : '').trim();
+    const parts = rowParts(row, columns);
+    const cost = parts[0] + parts[1] + parts[2];
+
+    if (cost <= 0.005) {
+      // An unpriced label row switches the section for the rows under it.
+      if (SECTION_LABEL_CHANGE_ORDER.test(itemCell)) current = 'change_order';
+      else if (SECTION_LABEL_ALTERNATE.test(itemCell)) current = 'alternate';
+      continue;
+    }
+
+    if (itemCell && SUMMARY_INDICATORS.some(ind => itemCell.toLowerCase().includes(ind))) continue;
+
+    if (!itemCell && rows.length > 0 && (sameParts(parts, running) || sameParts(parts, sinceSums))) {
+      sinceSums[0] = sinceSums[1] = sinceSums[2] = 0;
+      continue;
+    }
+    for (let k = 0; k < 3; k++) {
+      running[k] += parts[k];
+      sinceSums[k] += parts[k];
+    }
+
+    let section: LineSection = current;
+    if (NAME_CONTINGENCY.test(itemCell)) section = 'contingency';
+    else if (NAME_CHANGE_ORDER.test(itemCell)) section = 'change_order';
+    else if (NAME_ALTERNATE.test(itemCell)) section = 'alternate';
+
+    const vendor = (columns.subcontractorCol !== null ? row[columns.subcontractorCol] || '' : '').trim();
+    rows.push({
+      rowIndex: i,
+      name: itemCell || vendor || `Row ${i + 1} (no description)`,
+      section,
+      cost: round2(cost),
+      unnamed: !itemCell,
+    });
+  }
+
+  // Alternates the sheet lists by amount but does not name "Alt ...": match from the bottom up,
+  // each listed amount used once.
+  const amounts = readAlternateAmounts(grid, blockEndRow, totalCol);
+  for (const r of rows) {
+    if (r.section !== 'alternate') continue;
+    const k = amounts.findIndex(a => Math.abs(a - r.cost) <= 0.5);
+    if (k !== -1) amounts.splice(k, 1);
+  }
+  for (let k = rows.length - 1; k >= 0 && amounts.length > 0; k--) {
+    const r = rows[k];
+    if (r.section !== 'base') continue;
+    const hit = amounts.findIndex(a => Math.abs(a - r.cost) <= 0.5);
+    if (hit !== -1) {
+      r.section = 'alternate';
+      amounts.splice(hit, 1);
+    }
+  }
+
+  return rows;
+}
+
+/**
+ * Rows whose own Total cell does not equal Labor + Material + Sub. Reported so a mismatch against
+ * the sheet total names the exact row instead of leaving the reviewer to hunt for it.
+ */
+export function findRowIssues(
+  grid: Grid,
+  columns: BudgetColumns,
+  startRow: number,
+  blockEndRow: number
+): RowIssue[] {
+  if (columns.totalCol === null) return [];
+  const issues: RowIssue[] = [];
+  for (let i = startRow; i < blockEndRow; i++) {
+    const row = grid.rows[i] || [];
+    const itemCell = (columns.itemCol >= 0 ? row[columns.itemCol] || '' : '').trim();
+    const rowTotal = parseCurrency(row[columns.totalCol] || '') || 0;
+    if (rowTotal <= 0.005) continue; // sums rows and label rows carry no Total
+    if (itemCell && SUMMARY_INDICATORS.some(ind => itemCell.toLowerCase().includes(ind))) continue;
+    const parts = rowParts(row, columns);
+    const partsCost = parts[0] + parts[1] + parts[2];
+    if (Math.abs(rowTotal - partsCost) <= 1) continue;
+    const vendor = (columns.subcontractorCol !== null ? row[columns.subcontractorCol] || '' : '').trim();
+    issues.push({
+      rowIndex: i + 1,
+      name: itemCell || vendor || '(no description)',
+      partsCost: round2(partsCost),
+      rowTotal: round2(rowTotal),
+    });
+  }
+  return issues;
+}
+
+/** Prove the rows read against the sheet's own Total Cost. */
+export function checkAgainstSheetTotal(rows: BlockRow[], sheetTotalCost: number | null): SheetCheck {
+  const sectionTotals = Object.fromEntries(
+    SECTIONS.map(sec => {
+      const inSection = rows.filter(r => r.section === sec);
+      return [sec, { cost: round2(inSection.reduce((a, r) => a + r.cost, 0)), rows: inSection.length }];
+    })
+  ) as SheetCheck['sectionTotals'];
+  const all = round2(SECTIONS.reduce((a, sec) => a + sectionTotals[sec].cost, 0));
+
+  if (sheetTotalCost === null) {
+    return {
+      status: 'no_sheet_total',
+      sheetTotalCost: null,
+      parsedTotalCost: all,
+      includedSections: SECTIONS.filter(sec => sectionTotals[sec].rows > 0),
+      difference: null,
+      sectionTotals,
+    };
+  }
+
+  // The base rows always count. Which of the other sections the sheet's total includes varies
+  // by sheet (alternates usually sit outside it), so find the combination that adds up.
+  const optional = (['contingency', 'change_order', 'alternate'] as LineSection[]).filter(
+    sec => sectionTotals[sec].rows > 0
+  );
+  let best: LineSection[] | null = null;
+  for (let mask = (1 << optional.length) - 1; mask >= 0; mask--) {
+    const picked = optional.filter((_, bit) => mask & (1 << bit));
+    const sum = sectionTotals.base.cost + picked.reduce((a, sec) => a + sectionTotals[sec].cost, 0);
+    if (Math.abs(sum - sheetTotalCost) <= MATCH_TOLERANCE) {
+      // Prefer the reading that leaves alternates out when two readings add up.
+      if (!best || (best.includes('alternate') && !picked.includes('alternate'))) best = ['base', ...picked];
+    }
+  }
+
+  if (best) {
+    const parsed = round2(best.reduce((a, sec) => a + sectionTotals[sec].cost, 0));
+    return {
+      status: 'matched',
+      sheetTotalCost,
+      parsedTotalCost: parsed,
+      includedSections: best,
+      difference: round2(parsed - sheetTotalCost),
+      sectionTotals,
+    };
+  }
+  return {
+    status: 'mismatch',
+    sheetTotalCost,
+    parsedTotalCost: all,
+    includedSections: SECTIONS.filter(sec => sectionTotals[sec].rows > 0),
+    difference: round2(all - sheetTotalCost),
+    sectionTotals,
+  };
+}
+
+const SECTION_LABEL: Record<LineSection, string> = {
+  base: 'estimate',
+  contingency: 'contingency',
+  change_order: 'change-order',
+  alternate: 'alternate',
+};
+
+/**
+ * Whole-block extraction. Returns null when the sheet has no block-end marker
+ * (the caller then falls back to the legacy gap-based path).
+ */
+function extractBlock(
+  grid: Grid,
+  columns: BudgetColumns,
+  headerRowIndex: number,
+  mode: ImportMode
+): {
+  items: ExtractedLineItem[];
+  warnings: ImportWarning[];
+  compoundRowsSplit: number;
+  blockEndRow: number;
+  sheetCheck: SheetCheck;
+  excluded: ExcludedRow[];
+} | null {
+  const blockEndRow = findBlockEnd(grid, headerRowIndex, columns);
+  if (blockEndRow === null) return null;
+
+  const warnings: ImportWarning[] = [];
+  const { total: sheetTotalCost, col: totalCol } = readSheetTotalCost(grid, blockEndRow);
+  const rows = classifyBlockRows(grid, columns, headerRowIndex + 1, blockEndRow, totalCol);
+  const sheetCheck = checkAgainstSheetTotal(rows, sheetTotalCost);
+  const rowIssues = findRowIssues(grid, columns, headerRowIndex + 1, blockEndRow);
+  if (rowIssues.length > 0) {
+    sheetCheck.rowIssues = rowIssues;
+    for (const issue of rowIssues.slice(0, 12)) {
+      warnings.push({
+        code: 'ROW_TOTAL_DIFFERS',
+        message: `Row ${issue.rowIndex} "${issue.name}": the Total cell says $${issue.rowTotal.toFixed(2)} but Labor + Material + Sub add to $${issue.partsCost.toFixed(2)}.`,
+        rowIndex: issue.rowIndex - 1,
+        details: { ...issue },
+      });
+    }
+  }
+
+  // What this import takes: the estimate rows, or - on a change order - the change-order rows
+  // when the sheet has them (a change-order budget tab of its own has only base rows).
+  const hasChangeOrderRows = sheetCheck.sectionTotals.change_order.rows > 0;
+  const wanted: LineSection = mode === 'change_order' && hasChangeOrderRows ? 'change_order' : 'base';
+
+  const items: ExtractedLineItem[] = [];
+  const excluded: ExcludedRow[] = [];
+  let compoundRowsSplit = 0;
+
+  for (const r of rows) {
+    if (r.section !== wanted) {
+      excluded.push({ section: r.section, name: r.name, cost: r.cost, rowIndex: r.rowIndex + 1 });
+      continue;
+    }
+    let source = grid;
+    if (r.unnamed) {
+      // Keep the dollars: a priced row with no description is imported under its vendor / row
+      // number so the total stays honest, and is flagged for the reviewer to name.
+      const patched = grid.rows.slice();
+      const copy = (grid.rows[r.rowIndex] || []).slice();
+      copy[columns.itemCol] = r.name;
+      patched[r.rowIndex] = copy;
+      source = { ...grid, rows: patched };
+      warnings.push({
+        code: 'UNNAMED_PRICED_ROW',
+        message: `Row ${r.rowIndex + 1} has a cost (${r.cost.toFixed(2)}) but no description. Imported as "${r.name}".`,
+        rowIndex: r.rowIndex,
+      });
+    }
+    const one = extractLineItems(source, columns, r.rowIndex, r.rowIndex + 1);
+    compoundRowsSplit += one.compoundRowsSplit;
+    warnings.push(...one.warnings);
+    items.push(...one.items.map(it => ({ ...it, section: r.section })));
+  }
+
+  for (const sec of SECTIONS) {
+    const left = excluded.filter(e => e.section === sec);
+    if (left.length === 0) continue;
+    const sum = round2(left.reduce((a, e) => a + e.cost, 0));
+    warnings.push({
+      code: 'ROWS_LEFT_OUT',
+      message: `${left.length} ${SECTION_LABEL[sec]} row${left.length === 1 ? '' : 's'} ($${sum.toFixed(2)}) on the sheet ${left.length === 1 ? 'was' : 'were'} not imported.`,
+      details: { section: sec, rows: left.length, cost: sum },
+    });
+  }
+
+  if (sheetCheck.status === 'mismatch') {
+    warnings.push({
+      code: 'SHEET_TOTAL_MISMATCH',
+      message: `The rows read add up to $${sheetCheck.parsedTotalCost.toFixed(2)} but the sheet's Total Cost is $${(sheetCheck.sheetTotalCost ?? 0).toFixed(2)}.`,
+      details: { ...sheetCheck },
+    });
+  } else if (sheetCheck.status === 'no_sheet_total') {
+    warnings.push({
+      code: 'SHEET_TOTAL_NOT_FOUND',
+      message: 'This sheet has no "Total Cost" to check the import against.',
+    });
+  }
+
+  return { items, warnings, compoundRowsSplit, blockEndRow, sheetCheck, excluded };
+}
+
+// =============================================================================
 // MAIN EXTRACTION FUNCTION
 // =============================================================================
 
-export function extractBudgetSheet(grid: Grid): ExtractionResult {
+export interface ExtractBudgetSheetOptions {
+  /** 'estimate' (default) takes the estimate rows; 'change_order' takes the change-order rows when the sheet has them. */
+  mode?: ImportMode;
+}
+
+export function extractBudgetSheet(grid: Grid, options: ExtractBudgetSheetOptions = {}): ExtractionResult {
+  const mode: ImportMode = options.mode ?? 'estimate';
   const allWarnings: ImportWarning[] = [];
 
   // Step 1: Find header row
@@ -549,7 +927,36 @@ export function extractBudgetSheet(grid: Grid): ExtractionResult {
     };
   }
 
-  // Step 3: Detect table region
+  // Step 3: Whole-block scan with a check against the sheet's own Total Cost.
+  // Falls back to the legacy gap-based detector when the sheet has no block-end marker.
+  const block = extractBlock(grid, mapping.columns, headerCandidate.rowIndex, mode);
+  if (block) {
+    allWarnings.push(...block.warnings);
+    allWarnings.push(...validateTotals(block.items, grid, mapping.columns));
+    const blockCost = block.items.reduce((sum, item) => sum + item.cost, 0);
+    const blockPrice = block.items.reduce((sum, item) => sum + (item.price || 0), 0);
+    return {
+      success: block.items.length > 0,
+      items: block.items,
+      warnings: allWarnings,
+      metadata: {
+        headerRowIndex: headerCandidate.rowIndex,
+        stopRowIndex: block.blockEndRow,
+        stopReason: 'End of budget block',
+        rowsScanned: block.blockEndRow - (headerCandidate.rowIndex + 1),
+        rowsExtracted: block.items.length,
+        compoundRowsSplit: block.compoundRowsSplit,
+        mappingConfidence: mapping.confidence,
+        computedTotals: { totalCost: round2(blockCost), totalPrice: round2(blockPrice) },
+        sheetName: grid.sheetName ?? null,
+        mode,
+        sheetCheck: block.sheetCheck,
+        excluded: block.excluded,
+      },
+    };
+  }
+
+  // Legacy path: no block-end marker on the sheet.
   const region = detectTableRegion(grid, headerCandidate.rowIndex, mapping.columns);
   allWarnings.push(...region.warnings);
 
@@ -560,6 +967,10 @@ export function extractBudgetSheet(grid: Grid): ExtractionResult {
   // Step 5: Validate totals
   const totalWarnings = validateTotals(extraction.items, grid, mapping.columns);
   allWarnings.push(...totalWarnings);
+  allWarnings.push({
+    code: 'SHEET_TOTAL_NOT_FOUND',
+    message: 'This sheet has no "Total Cost" to check the import against.',
+  });
 
   const totalCost = extraction.items.reduce((sum, item) => sum + item.cost, 0);
   const totalPrice = extraction.items.reduce((sum, item) => sum + (item.price || 0), 0);
@@ -577,6 +988,8 @@ export function extractBudgetSheet(grid: Grid): ExtractionResult {
       compoundRowsSplit: extraction.compoundRowsSplit,
       mappingConfidence: mapping.confidence,
       computedTotals: { totalCost: round2(totalCost), totalPrice: round2(totalPrice) },
+      sheetName: grid.sheetName ?? null,
+      mode,
     },
   };
 }

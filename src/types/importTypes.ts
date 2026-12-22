@@ -8,7 +8,21 @@ export type Grid = {
   rows: string[][];
   rowCount: number;
   colCount: number;
+  /** Workbook tab this grid was read from (null/undefined for CSV). */
+  sheetName?: string | null;
 };
+
+/**
+ * Which part of a budget sheet a priced row belongs to.
+ *  - base:         the estimate itself
+ *  - contingency:  a "Contingency" row (never imported as a line; the estimate has its own contingency field)
+ *  - change_order: rows under a "Change Order" label, or named "Change order ..."
+ *  - alternate:    rows named "Alt ..." or matching an "Alternate N" amount in the totals block
+ */
+export type LineSection = 'base' | 'contingency' | 'change_order' | 'alternate';
+
+/** What the import is feeding: a new estimate, or a change order on an existing job. */
+export type ImportMode = 'estimate' | 'change_order';
 
 export type CostComponent = 'labor' | 'material' | 'sub';
 
@@ -50,6 +64,8 @@ export interface ExtractedLineItem {
   price: number | null;
   wasSplit: boolean;
   splitFromName: string | null;
+  /** Set by the block scan (see extractBudgetSheet). Undefined on the legacy path. */
+  section?: LineSection;
   raw: {
     subcontractorCell: string | null;
     laborCell: string | null;
@@ -93,7 +109,13 @@ export type WarningCode =
   | 'UNPARSEABLE_CURRENCY'
   | 'UNPARSEABLE_PERCENT'
   | 'LOW_CONFIDENCE_MAPPING'
-  | 'NEGATIVE_VALUE';
+  | 'NEGATIVE_VALUE'
+  | 'SHEET_TOTAL_MISMATCH'
+  | 'SHEET_TOTAL_NOT_FOUND'
+  | 'ROWS_LEFT_OUT'
+  | 'UNNAMED_PRICED_ROW'
+  | 'ROW_TOTAL_DIFFERS'
+  | 'BUDGET_TAB_NOT_FOUND';
 
 export interface ImportWarning {
   code: WarningCode;
@@ -122,7 +144,56 @@ export interface ExtractionResult {
       totalCost: number;
       totalPrice: number;
     };
+    /** Tab the lines were read from (workbooks only). */
+    sheetName?: string | null;
+    /** Every tab in the workbook that looks like a budget sheet (for the tab picker). */
+    sheetCandidates?: string[];
+    /** What the import was asked to feed. */
+    mode?: ImportMode;
+    /** The check of what was read against the sheet's own "Total Cost". */
+    sheetCheck?: SheetCheck;
+    /** Priced rows on the sheet that were NOT imported, and why. Never dropped silently. */
+    excluded?: ExcludedRow[];
   };
+}
+
+export interface SheetCheck {
+  /**
+   * matched        - every priced row is accounted for and adds up to the sheet's Total Cost
+   * mismatch       - the rows read do not add up to the sheet's Total Cost: do not trust the import
+   * no_sheet_total - the sheet has no "Total Cost" to check against
+   */
+  status: 'matched' | 'mismatch' | 'no_sheet_total';
+  sheetTotalCost: number | null;
+  /** Sum of the sections that make up the sheet total (all sections on a mismatch). */
+  parsedTotalCost: number;
+  /** Sections whose rows add up to the sheet total. */
+  includedSections: LineSection[];
+  /** parsedTotalCost - sheetTotalCost (null when there is no sheet total). */
+  difference: number | null;
+  sectionTotals: Record<LineSection, { cost: number; rows: number }>;
+  /**
+   * Rows whose own Total cell does not equal Labor + Material + Sub (a total typed over the
+   * formula, a cost entered only in the Total column, or a quantity column the import does not
+   * read). These are the first place to look when the import does not match the sheet.
+   */
+  rowIssues?: RowIssue[];
+}
+
+/** A row whose Total cell disagrees with its Labor + Material + Sub cells. rowIndex is 1-indexed. */
+export interface RowIssue {
+  rowIndex: number;
+  name: string;
+  partsCost: number;
+  rowTotal: number;
+}
+
+export interface ExcludedRow {
+  section: LineSection;
+  name: string;
+  cost: number;
+  /** 1-indexed sheet row, for the reader. */
+  rowIndex: number;
 }
 
 // =============================================================================

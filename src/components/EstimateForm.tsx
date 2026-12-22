@@ -1295,7 +1295,7 @@ useEffect(() => {
                 <CardTitle className="text-sm font-semibold">Line Items</CardTitle>
                 {mode !== 'view' && (
                   <div className="flex gap-2">
-                    <Button onClick={() => setShowImportModal(true)} variant="outline" size="sm" className="h-8">
+                    <Button onClick={() => setShowImportModal(true)} variant="outline" size="sm" className="h-8" aria-label="Import budget sheet">
                       <Upload className="h-3.5 w-3.5" />
                     </Button>
                     <Button onClick={addLineItem} variant="default" size="sm" className="h-8">
@@ -1599,6 +1599,14 @@ useEffect(() => {
             />
           </SheetContent>
         </Sheet>
+
+        {/* Import Estimate Modal. The phone layout had the Import button but never mounted the
+            dialog, so tapping it did nothing. */}
+        <ImportEstimateModal
+          isOpen={showImportModal}
+          onClose={() => setShowImportModal(false)}
+          onImport={handleImportItems}
+        />
       </MobilePageWrapper>
     );
   }
