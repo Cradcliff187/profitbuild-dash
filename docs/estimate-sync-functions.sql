@@ -1,0 +1,210 @@
+-- Estimate sync: the ONE write path for an estimate loaded from a project budget sheet
+-- (Chris, 2026-12-22: the job "will probably run daily"; anything moved into the app must link
+-- back to its sheet; "You can't have bullshit that's fake").
+--
+-- Two SECURITY DEFINER functions, the same shape as the sales_* functions (Rule 46):
+--   estimate_sync_state()                         what the job needs to read, in one call
+--   estimate_sync_load(p, p_written_by, dry_run)  loads ONE estimate as a draft, or says why not
+--
+-- The guardrails live HERE, not in the caller. Whatever calls estimate_sync_load (a chat, a
+-- scheduled job, a script) can only do the safe thing:
+--   * the project must exist, be a construction job and be won (approved / in progress / complete)
+--   * the lines must add up to the sheet's own Total Cost AND Total Contract (5 cents)
+--   * the estimate goes in as a DRAFT with no contingency, never approved, never sent
+--   * a project that already has an estimate is never touched: the answer is "held", or
+--     "changed" when its sheet was edited after the load, for a person to look at
+--   * the link back is built here from the sheet id, so it can only be a Google Sheets link
+--
+-- Additive: no table, column, trigger or view changes.
+
+CREATE OR REPLACE FUNCTION public.estimate_sync_state()
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF auth.uid() IS NOT NULL AND NOT (public.has_role(auth.uid(), 'admin'::app_role) OR public.has_role(auth.uid(), 'manager'::app_role)) THEN
+    RAISE EXCEPTION 'admin or manager role required' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN (
+    SELECT COALESCE(jsonb_agg(jsonb_build_object(
+      'project_number', p.project_number,
+      'project_id', p.id,
+      'name', p.project_name,
+      'status', p.status,
+      'estimates', (
+        SELECT COALESCE(jsonb_agg(jsonb_build_object(
+          'id', e.id,
+          'number', e.estimate_number,
+          'status', e.status,
+          'total_cost', e.total_cost,
+          'total_amount', e.total_amount,
+          'source_sheet_id', e.source_sheet_id,
+          'source_total_cost', e.source_total_cost,
+          'source_sheet_modified_at', e.source_sheet_modified_at,
+          'source_checked_at', e.source_checked_at,
+          -- edited by a person since it was loaded (the load itself finishes within seconds)
+          'touched', (e.updated_at > e.created_at + interval '2 minutes')
+        ) ORDER BY e.created_at), '[]'::jsonb)
+        FROM public.estimates e WHERE e.project_id = p.id
+      )
+    ) ORDER BY p.project_number), '[]'::jsonb)
+    FROM public.projects p
+    WHERE p.category = 'construction' AND p.project_number ~ '^\d{3}-\d{3}$'
+  );
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.estimate_sync_load(p jsonb, p_written_by text, p_dry_run boolean DEFAULT false)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_job text := btrim(COALESCE(p->>'job', ''));
+  v_sheet_id text := btrim(COALESCE(p->>'sheet_id', ''));
+  v_tab text := NULLIF(btrim(COALESCE(p->>'tab', '')), '');
+  v_file text := NULLIF(btrim(COALESCE(p->>'file_name', '')), '');
+  v_sheet_cost numeric;
+  v_sheet_contract numeric;
+  v_modified timestamptz;
+  v_lines jsonb := p->'lines';
+  v_project record;
+  v_existing record;
+  v_n int;
+  v_bad int;
+  v_cost numeric;
+  v_price numeric;
+  v_id uuid;
+  v_number text;
+  v_row record;
+  c_tol constant numeric := 0.05;
+BEGIN
+  IF p_written_by IS NULL OR btrim(p_written_by) = '' THEN
+    RAISE EXCEPTION 'p_written_by is required (the task or chat name doing the writing)' USING ERRCODE = '22023';
+  END IF;
+  IF auth.uid() IS NOT NULL AND NOT (public.has_role(auth.uid(), 'admin'::app_role) OR public.has_role(auth.uid(), 'manager'::app_role)) THEN
+    RAISE EXCEPTION 'admin or manager role required' USING ERRCODE = '42501';
+  END IF;
+
+  -- The payload itself
+  IF v_job = '' OR v_sheet_id !~ '^[A-Za-z0-9_-]{20,}$' THEN
+    RETURN jsonb_build_object('status', 'held', 'reason', 'bad_payload', 'job', v_job, 'detail', 'job number or sheet id missing or not a Google Sheets id');
+  END IF;
+  BEGIN
+    v_sheet_cost := (p->>'sheet_total_cost')::numeric;
+    v_sheet_contract := (p->>'sheet_total_contract')::numeric;
+    v_modified := (p->>'sheet_modified')::timestamptz;
+  EXCEPTION WHEN others THEN
+    RETURN jsonb_build_object('status', 'held', 'reason', 'bad_payload', 'job', v_job, 'detail', 'sheet totals or modified time not readable');
+  END;
+  IF v_sheet_cost IS NULL OR v_sheet_contract IS NULL OR v_modified IS NULL THEN
+    RETURN jsonb_build_object('status', 'held', 'reason', 'bad_payload', 'job', v_job, 'detail', 'sheet_total_cost, sheet_total_contract and sheet_modified are all required');
+  END IF;
+
+  -- The project
+  SELECT id, project_number, status, category INTO v_project FROM public.projects WHERE project_number = v_job;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('status', 'held', 'reason', 'project_not_found', 'job', v_job);
+  END IF;
+  IF v_project.category::text <> 'construction' OR v_project.status::text NOT IN ('approved', 'in_progress', 'complete') THEN
+    RETURN jsonb_build_object('status', 'held', 'reason', 'project_not_won', 'job', v_job, 'detail', v_project.status::text);
+  END IF;
+
+  -- Already loaded from this sheet? Never touch it: say whether the sheet moved on.
+  SELECT id, estimate_number, status, total_cost, source_total_cost, source_sheet_modified_at
+    INTO v_existing
+  FROM public.estimates
+  WHERE project_id = v_project.id AND source_sheet_id = v_sheet_id
+  ORDER BY created_at DESC LIMIT 1;
+  IF FOUND THEN
+    IF v_modified > v_existing.source_sheet_modified_at + interval '1 second' THEN
+      RETURN jsonb_build_object('status', 'changed', 'job', v_job, 'estimate_id', v_existing.id, 'estimate_number', v_existing.estimate_number,
+        'estimate_status', v_existing.status, 'loaded_total_cost', v_existing.source_total_cost, 'sheet_total_cost_now', v_sheet_cost,
+        'loaded_sheet_modified', v_existing.source_sheet_modified_at, 'sheet_modified_now', v_modified);
+    END IF;
+    RETURN jsonb_build_object('status', 'unchanged', 'job', v_job, 'estimate_id', v_existing.id, 'estimate_number', v_existing.estimate_number);
+  END IF;
+
+  -- Any other estimate on the project: a person decides, the job never adds a second one.
+  SELECT count(*) INTO v_n FROM public.estimates WHERE project_id = v_project.id;
+  IF v_n > 0 THEN
+    RETURN jsonb_build_object('status', 'held', 'reason', 'has_estimate', 'job', v_job, 'detail', v_n || ' estimate(s) already on the project');
+  END IF;
+
+  -- The lines
+  IF v_lines IS NULL OR jsonb_typeof(v_lines) <> 'array' OR jsonb_array_length(v_lines) = 0 THEN
+    RETURN jsonb_build_object('status', 'held', 'reason', 'no_lines', 'job', v_job);
+  END IF;
+  SELECT count(*) INTO v_bad
+  FROM jsonb_array_elements(v_lines) l
+  WHERE COALESCE(l->>'category', '') NOT IN ('labor_internal', 'subcontractors', 'materials', 'equipment', 'permits', 'management', 'other')
+     OR btrim(COALESCE(l->>'description', '')) = ''
+     OR COALESCE((l->>'quantity')::numeric, 0) <= 0
+     OR COALESCE((l->>'cost_per_unit')::numeric, -1) < 0
+     OR (l->>'price_per_unit') IS NULL;
+  IF v_bad > 0 THEN
+    RETURN jsonb_build_object('status', 'held', 'reason', 'bad_line', 'job', v_job, 'detail', v_bad || ' line(s) with no description, a bad category or a bad amount');
+  END IF;
+
+  -- The proof: what Postgres will store (each line rounded to cents) against the sheet's own totals.
+  SELECT COALESCE(sum(round((l->>'quantity')::numeric * (l->>'cost_per_unit')::numeric, 2)), 0),
+         COALESCE(sum(round((l->>'quantity')::numeric * (l->>'price_per_unit')::numeric, 2)), 0)
+    INTO v_cost, v_price
+  FROM jsonb_array_elements(v_lines) l;
+  IF abs(v_cost - v_sheet_cost) > c_tol THEN
+    RETURN jsonb_build_object('status', 'held', 'reason', 'cost_mismatch', 'job', v_job, 'lines_cost', v_cost, 'sheet_total_cost', v_sheet_cost);
+  END IF;
+  IF abs(v_price - v_sheet_contract) > c_tol THEN
+    RETURN jsonb_build_object('status', 'held', 'reason', 'contract_mismatch', 'job', v_job, 'lines_price', v_price, 'sheet_total_contract', v_sheet_contract);
+  END IF;
+
+  IF p_dry_run THEN
+    RETURN jsonb_build_object('status', 'would_load', 'job', v_job, 'total_cost', v_cost, 'total_amount', v_price, 'lines', jsonb_array_length(v_lines));
+  END IF;
+
+  -- The load: a draft, no contingency, linked to its sheet.
+  v_id := gen_random_uuid();
+  v_number := public.generate_estimate_number(v_project.project_number, v_project.id);
+  INSERT INTO public.estimates (id, project_id, estimate_number, date_created, status, is_draft, total_amount, total_cost, notes,
+    contingency_percent, discount_value, revision_number, version_number, parent_estimate_id, is_current_version, valid_for_days,
+    source_sheet_id, source_sheet_url, source_tab, source_file_name, source_total_cost, source_checked_at, source_sheet_modified_at)
+  VALUES (v_id, v_project.id, v_number, (now() AT TIME ZONE 'America/New_York')::date, 'draft', true, v_price, v_cost, NULL,
+    0, 0, 1, 1, NULL, true, 30,
+    v_sheet_id, 'https://docs.google.com/spreadsheets/d/' || v_sheet_id || '/edit', v_tab, v_file, v_sheet_cost, now(), v_modified);
+
+  INSERT INTO public.estimate_line_items (estimate_id, category, description, quantity, price_per_unit, unit, sort_order, cost_per_unit,
+    markup_percent, markup_amount, labor_hours, billing_rate_per_hour, actual_cost_rate_per_hour)
+  SELECT v_id, (l.v->>'category')::expense_category, btrim(l.v->>'description'), (l.v->>'quantity')::numeric, (l.v->>'price_per_unit')::numeric,
+    NULLIF(l.v->>'unit', ''), (l.ord - 1)::int, (l.v->>'cost_per_unit')::numeric,
+    (l.v->>'markup_percent')::numeric, NULL,
+    CASE WHEN l.v->>'category' = 'labor_internal' THEN (l.v->>'labor_hours')::numeric END,
+    CASE WHEN l.v->>'category' = 'labor_internal' THEN (l.v->>'billing_rate_per_hour')::numeric END,
+    CASE WHEN l.v->>'category' = 'labor_internal' THEN (l.v->>'actual_cost_rate_per_hour')::numeric END
+  FROM jsonb_array_elements(v_lines) WITH ORDINALITY l(v, ord);
+
+  -- Read it back. If what landed is not what the sheet says, nothing is kept.
+  SELECT total_cost, total_amount, status, COALESCE(contingency_amount, 0) AS contingency INTO v_row FROM public.estimates WHERE id = v_id;
+  IF abs(v_row.total_cost - v_sheet_cost) > c_tol OR abs(v_row.total_amount - v_sheet_contract) > c_tol
+     OR v_row.status::text <> 'draft' OR v_row.contingency <> 0 THEN
+    RAISE EXCEPTION 'estimate_sync_load: % did not land as the sheet says (cost % vs %, price % vs %); nothing kept',
+      v_job, v_row.total_cost, v_sheet_cost, v_row.total_amount, v_sheet_contract;
+  END IF;
+
+  RETURN jsonb_build_object('status', 'loaded', 'job', v_job, 'estimate_id', v_id, 'estimate_number', v_number,
+    'total_cost', v_row.total_cost, 'total_amount', v_row.total_amount, 'lines', jsonb_array_length(v_lines), 'written_by', p_written_by);
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.estimate_sync_state() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.estimate_sync_load(jsonb, text, boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.estimate_sync_state() TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.estimate_sync_load(jsonb, text, boolean) TO authenticated, service_role;
+
+-- Rollback:
+--   DROP FUNCTION IF EXISTS public.estimate_sync_load(jsonb, text, boolean);
+--   DROP FUNCTION IF EXISTS public.estimate_sync_state();
+-- To remove one loaded estimate (its lines go with it): DELETE FROM estimates WHERE id = '<id>' AND status = 'draft';
