@@ -198,7 +198,7 @@ Always read full file contents (no truncation) before deploying via MCP. See `.c
 
 ## Database Migrations
 
-**408 sequential migrations** in `supabase/migrations/` (as of Dec 22, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
+**409 sequential migrations** in `supabase/migrations/` (as of Dec 22, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
 
 ### Critical Migration Rules
 
@@ -2256,6 +2256,34 @@ moved into the app from a project sheet, "link directly back to that document ..
   files, never committed). Dec 22 2026 on 230 real exports: 226 read from their budget tab, 4 refused, 172 of 178 estimates
   equal the sheet total, 6 stopped with the row named; the dialog passes 26 of 26 on desktop and phone. That run also found
   that the phone estimate form had an Import button whose dialog was never mounted.
+
+### 52. Estimate sync: one write path, the checks live in the database (Dec 22 2026)
+
+Decided by Chris, Dec 22 2026: the job "will probably run daily going forward" to keep the app up to date, and an estimate
+loaded from a sheet goes in **only when it equals the sheet's Total Cost and Total Contract, as a draft, with a link back**.
+How to run it: [scripts/estimate-sync/README.md](scripts/estimate-sync/README.md).
+
+- **One write path**: `estimate_sync_load(payload, written_by, dry_run)` (migration `20261222181213_estimate_sync_functions`,
+  readable SQL in [docs/estimate-sync-functions.sql](docs/estimate-sync-functions.sql)), the same shape as the `sales_*`
+  functions (Rule 46). It re-checks everything itself: the project exists and is won (approved / in progress / complete); the
+  lines add to the sheet's Total Cost and Total Contract within 5 cents; the estimate lands as a draft with no contingency; the
+  link is built from the sheet id. It answers `loaded`, `unchanged`, `changed` (the sheet was edited after the load) or `held`
+  with a reason. **It never touches an estimate that exists**: a job with any estimate is left to a person.
+  `estimate_sync_state()` returns what the job reads. Signed-in callers must be admin or manager; `anon` is revoked.
+- **The plan** ([decide.ts](scripts/estimate-sync/decide.ts), pure and unit-tested by
+  [estimateSyncDecide.test.ts](src/utils/__tests__/estimateSyncDecide.test.ts); [plan.ts](scripts/estimate-sync/plan.ts) reads
+  the exported workbooks with the app's own `importBudgetSheet`, never a copy of the parser). Lists: `load`, `changed`, `held`,
+  `waiting`. The workbooks come from the read-only `estimate-actuals.yml` workflow in `rcg-gdrive-monitor` (`xlsx=yes`).
+- **First load, Dec 22 2026**: 19 draft estimates ($984,723.54 cost, $1,269,585.94 price, 97 lines), all carrying
+  `source_checked_at = '2026-12-22T18:02:00Z'`. Held that day: 225-111 (a $0 approved estimate already in the app), 225-162
+  and 225-178 (cost matches, Total Contract does not). The contract check was added because of those two.
+- **A draft changes no project figure.** `calculate_project_margins` reads only approved and sent estimates. Approving a
+  loaded draft is a person's step, and it sets the project's contract amount from the estimate.
+- **Pitfalls**: don't insert a sheet-sourced estimate any other way; don't make the sync refresh or replace an estimate (it
+  flags, a person decides); don't write notes on a loaded estimate (estimate notes print as scope on a customer PDF); don't
+  give the function a contingency percent (the sheet has none; 10% would be an invented reserve). Known and not fixed here:
+  an estimate's date shows one day early in Eastern time on the project Estimates tab and in the estimate form
+  (`useProjectData` reads the date-only column with `new Date()`, which is UTC midnight; seen Dec 22 2026, stored 12/22, shown 12/21).
 
 ---
 
