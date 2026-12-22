@@ -2,12 +2,16 @@
  * Estimate sync: reads the exported project workbooks with the app's OWN import code and writes
  * the day's plan. It changes nothing: no database, no Drive, no e-mail. See README.md.
  *
- *   node scripts/estimate-sync/run.mjs --xlsx <folder> --pull <estimate_actuals_pull.json> --state <state.json> --out <folder>
+ *   node scripts/estimate-sync/run.mjs --xlsx <folder> --pull <estimate_actuals_pull.json> --state <state.json>
+ *        --sent <estimate_sent_mail.json> --out <folder>
+ *
+ * --sent is the list of sent proposals (rcg-gdrive-monitor tools/estimate_sent_mail.py). Without it nothing can
+ * be loaded: every job that would load is held as "not sent".
  */
 import * as fs from 'fs';
 import * as path from 'path';
 import { importBudgetSheet, convertToEstimateLineItems, parseUploadedSheets, pickBudgetSheet } from '@/services/estimateImportService';
-import { decideAll, isWon, renderReport, type AppProject, type JobInput, type ParsedWorkbook, type SyncLine } from './decide';
+import { decideAll, isWon, renderReport, type AppProject, type JobInput, type ParsedWorkbook, type SentProof, type SyncLine } from './decide';
 
 // Node has File but no FileReader; the import service reads through FileReader.
 type ReadEvent = { target: { result: ArrayBuffer | string } };
@@ -86,28 +90,44 @@ async function main() {
   const state: AppProject[] = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   const byNumber = new Map(state.map((p) => [p.project_number, p]));
 
+  // Sent proposals, by job number. A mailbox that could not be read is reported, never ignored.
+  const sentFile = arg('sent');
+  const sentDoc = sentFile ? JSON.parse(fs.readFileSync(sentFile, 'utf8')) : { sends: [], mailboxes: [], errors: [{ user: '(none)', error: 'no --sent file given' }] };
+  const sendsByJob = new Map<string, SentProof[]>();
+  for (const s of (sentDoc.sends ?? []) as SentProof[]) {
+    if (!sendsByJob.has(s.job)) sendsByJob.set(s.job, []);
+    sendsByJob.get(s.job)!.push(s);
+  }
+  const mailboxes: string[] = (sentDoc.mailboxes ?? []).map((m: { user: string }) => m.user);
+  const mailErrors: { user: string; error: string }[] = sentDoc.errors ?? [];
+
   const inputs: JobInput[] = [];
   let read = 0;
   for (const p of pull.projects as PullProject[]) {
     const project = byNumber.get(p.number);
     // Only won jobs can change the plan; the rest are counted, not read.
-    if (!project || !isWon(project.status)) { inputs.push({ job: p.number, workbooks: [] }); continue; }
+    if (!project || !isWon(project.status)) { inputs.push({ job: p.number, workbooks: [], sends: sendsByJob.get(p.number) }); continue; }
     const workbooks: ParsedWorkbook[] = [];
     for (const s of p.sheets) {
       const file = s.xlsx ? path.join(xlsxDir, s.xlsx) : '';
       if (!file || !fs.existsSync(file)) { workbooks.push({ sheetId: s.id, fileName: s.name, modified: s.modified, ok: false, error: 'not exported' }); continue; }
       workbooks.push(await readWorkbook(file, s)); read++;
     }
-    inputs.push({ job: p.number, workbooks });
+    inputs.push({ job: p.number, workbooks, sends: sendsByJob.get(p.number) });
   }
 
   const plan = decideAll(state, inputs);
   const day = (arg('day') || new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }));
   const names = Object.fromEntries(state.map((p) => [p.project_number, p.name]));
   fs.mkdirSync(outDir, { recursive: true });
-  fs.writeFileSync(path.join(outDir, 'plan.json'), JSON.stringify({ day, pulled_at: pull.pulled_at ?? null, ...plan }, null, 1));
-  fs.writeFileSync(path.join(outDir, `Estimate sync - ${day}.md`), renderReport(plan, day, names));
-  console.log(`workbooks read ${read} | won jobs in the app ${plan.counts.wonInApp} | load ${plan.counts.load} | changed ${plan.counts.changed} | held ${plan.counts.held} | waiting ${plan.counts.waiting} | unchanged ${plan.counts.unchanged} | has an estimate ${plan.counts.hasEstimate}`);
+  let report = renderReport(plan, day, names);
+  report += `\nSent mail read: ${mailboxes.length ? mailboxes.join(', ') : 'none'} (file names and headers only).`;
+  if (mailErrors.length) report += `\n\n**Could not read: ${mailErrors.map((e) => `${e.user} (${e.error})`).join('; ')}.** A job whose proposal left from that mailbox shows as not sent until it can be read.`;
+  report += '\n';
+  const builtFrom = process.env.ESTIMATE_SYNC_BUILD ? JSON.parse(process.env.ESTIMATE_SYNC_BUILD) : null;
+  fs.writeFileSync(path.join(outDir, 'plan.json'), JSON.stringify({ day, pulled_at: pull.pulled_at ?? null, builtFrom, mailboxes, mailErrors, names, ...plan }, null, 1));
+  fs.writeFileSync(path.join(outDir, `Estimate sync - ${day}.md`), report);
+  console.log(`workbooks read ${read} | won jobs in the app ${plan.counts.wonInApp} | load ${plan.counts.load} | changed ${plan.counts.changed} | held ${plan.counts.held} | waiting ${plan.counts.waiting} | unchanged ${plan.counts.unchanged} | has an estimate ${plan.counts.hasEstimate} | proof to record ${plan.record.length} | no proof ${plan.noProof.length}`);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

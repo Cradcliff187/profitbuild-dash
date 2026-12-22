@@ -198,7 +198,7 @@ Always read full file contents (no truncation) before deploying via MCP. See `.c
 
 ## Database Migrations
 
-**409 sequential migrations** in `supabase/migrations/` (as of Dec 22, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
+**410 sequential migrations** in `supabase/migrations/` (as of Dec 22, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
 
 ### Critical Migration Rules
 
@@ -2284,6 +2284,41 @@ How to run it: [scripts/estimate-sync/README.md](scripts/estimate-sync/README.md
   give the function a contingency percent (the sheet has none; 10% would be an invented reserve). Known and not fixed here:
   an estimate's date shows one day early in Eastern time on the project Estimates tab and in the estimate form
   (`useProjectData` reads the date-only column with `new Date()`, which is UTC midnight; seen Dec 22 2026, stored 12/22, shown 12/21).
+
+### 53. An estimate from a sheet needs proof it was sent; the daily run (Dec 22 2026)
+
+Decided by Chris, Dec 22 2026, 1:30 PM: "You got to make sure that the estimate actually got sent ... It could be Tony's email, it
+could be Chris's email, really, any of those ... but it needs to be like, here's the estimate." A budget sheet is only "the
+estimate" once the proposal went out to the customer.
+
+- **The rule (one definition, twice)**: proof = a SENT message from an RCG mailbox, to at least one address outside RCG, carrying a
+  PDF whose file name starts with the job number and says Proposal or Estimate ("225-210 UC Health EAP - Proposal.pdf"). A forward
+  inside the company, mail to Matt's or Chris's personal address, an invoice, a sub's proposal or another job's file is not proof.
+  `isProofOfSend()` in [decide.ts](scripts/estimate-sync/decide.ts) and `estimate_sync_valid_sends()` in the database are the same
+  rule: change both or neither. `estimate_sync_load` answers `held / not_sent` without it, whatever calls it.
+- **`estimate_sends`** (migration `20261222184245_estimate_sends_and_sent_proof`, readable SQL in [docs/estimate-sends.sql](docs/estimate-sends.sql)
+  and [docs/estimate-sync-functions.sql](docs/estimate-sync-functions.sql)): one row per message that carried an estimate (who sent
+  it, when, to and cc, subject, attachment name, the message ids). `origin` is `mailbox` (found by the sync) or `app` (reserved for
+  sending from RCG Work). Admin and manager can read it; there is no insert, update or delete policy: rows are written only by
+  `estimate_sync_load` and `estimate_sync_record_sends` (which adds proof to an estimate already loaded from that sheet and never
+  touches the estimate). Nothing calculates from it. Shown on a project's Estimates tab by
+  [`EstimateSentLine`](src/components/estimates/EstimateSentLine.tsx) through [`useEstimateSends`](src/hooks/useEstimateSends.ts);
+  a sheet-loaded estimate with no row reads "No record that this estimate was sent to the customer."
+- **What is read from mail**: headers and attachment FILE NAMES of sent mail only, never a body or an attachment, from matt@, tony@,
+  chris@ and don@ (`tools/estimate_sent_mail.py` in `rcg-gdrive-monitor`); mail to or about counsel is skipped before anything is kept.
+- **The daily run** lives in `rcg-gdrive-monitor` (`.github/workflows/estimate-sync.yml`), because that repo holds the cloud Google
+  key and is one the RCG Daily starter can start. It runs this repo's planner as ONE compiled file,
+  `tools/estimate_sync/plan.bundle.cjs`, built by [build-bundle.mjs](scripts/estimate-sync/build-bundle.mjs). **After any change to
+  `budgetSheetParser.ts`, `estimateImportService.ts` or `scripts/estimate-sync/`, rebuild the bundle and commit it there**; its
+  first line and every day's report name the commit it was built from. Started at 5:45 AM Eastern by the RCG Daily database
+  (`starter_jobs`, job `estimate-sync`, `mode=live`); a run started by hand is a plan run that writes nothing.
+- **"Changed" means the estimate part of the sheet moved** (its Total Cost differs from what was loaded, or it no longer adds up).
+  A newer modified time alone is not a change: expenses and hours are logged on the same tab every day.
+- **First check, Dec 22 2026**: 15 of the 19 loaded drafts have proof (all from Matt's mailbox). None found for 225-067, 225-076,
+  225-151, 225-191; they stay listed in every day's report until a person finds the send or takes the draft out.
+- **Pitfalls**: don't loosen the rule to make a job pass (no "subject mentions the job" fallback); don't read message bodies; don't
+  write `estimate_sends` from app code other than the future send-from-the-app function; don't let the sync delete an estimate for
+  lack of proof (it lists, a person decides); don't treat `changed` as "modified".
 
 ---
 
