@@ -387,6 +387,14 @@ export function fakeDb({ projects: projectCount = 60, user = USERS.admin, flags 
       ],
       feature_flags: featureFlags,
       feature_flag_user_overrides: [],
+      // The estimate import waits for these before it accepts a file (same shape and values as production).
+      company_settings: [
+        {
+          id: uuid('99999998-', 1),
+          setting_key: 'internal_labor_rates',
+          setting_value: { effective_date: '2026-02-13', actual_cost_per_hour: 35, billing_rate_per_hour: 75 },
+        },
+      ],
       company_branding_settings: [
         {
           id: uuid('99999999-', 1),
