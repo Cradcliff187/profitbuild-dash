@@ -858,6 +858,7 @@ export const ChangeOrderForm = ({ projectId, changeOrder, onSuccess, onCancel }:
         isOpen={showImportModal}
         onClose={() => setShowImportModal(false)}
         onImport={handleImportItems}
+        mode="change_order"
       />
     </div>
   );
