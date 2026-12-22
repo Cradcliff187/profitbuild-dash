@@ -14,8 +14,16 @@
 --   * a project that already has an estimate is never touched: the answer is "held", or
 --     "changed" when its sheet was edited after the load, for a person to look at
 --   * the link back is built here from the sheet id, so it can only be a Google Sheets link
+--   * (added 2026-12-22, 1:30 PM, Chris: "You got to make sure that the estimate actually got sent")
+--     the payload must carry proof the proposal went out: a sent message from an RCG mailbox, to at
+--     least one address outside RCG, with a PDF named "<job> ... Proposal/Estimate ....pdf".
+--     No proof, no load ("not_sent"). The proof is stored in estimate_sends (docs/estimate-sends.sql).
 --
--- Additive: no table, column, trigger or view changes.
+-- Functions:
+--   estimate_sync_state()                           what the job reads
+--   estimate_sync_valid_sends(job, sent)            the one definition of "proof it was sent"
+--   estimate_sync_load(p, written_by, dry_run)      loads ONE estimate as a draft, or says why not
+--   estimate_sync_record_sends(p, written_by)       adds proof to an estimate already loaded from that sheet
 
 CREATE OR REPLACE FUNCTION public.estimate_sync_state()
 RETURNS jsonb
@@ -45,6 +53,7 @@ BEGIN
           'source_total_cost', e.source_total_cost,
           'source_sheet_modified_at', e.source_sheet_modified_at,
           'source_checked_at', e.source_checked_at,
+          'sends', (SELECT count(*) FROM public.estimate_sends s WHERE s.estimate_id = e.id),
           -- edited by a person since it was loaded (the load itself finishes within seconds)
           'touched', (e.updated_at > e.created_at + interval '2 minutes')
         ) ORDER BY e.created_at), '[]'::jsonb)
@@ -54,6 +63,58 @@ BEGIN
     FROM public.projects p
     WHERE p.category = 'construction' AND p.project_number ~ '^\d{3}-\d{3}$'
   );
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.estimate_sync_valid_sends(p_job text, p_sent jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SET search_path TO 'public'
+AS $function$
+-- Returns the elements of p_sent that prove the estimate for p_job was sent. One rule, used by the
+-- load and by the record function:
+--   job      = p_job
+--   file     a PDF whose name starts with the job number and says Proposal or Estimate
+--   by       an RCG mailbox (radcliffcg.com / radcliffconstructiongroup.com)
+--   to + cc  at least one address that is NOT RCG's own (the company domains, the website domain,
+--            Matt's and Chris's personal mail)
+--   sent_at  a real time, not in the future
+--   gmail_id the message's id in that mailbox
+DECLARE
+  v_out jsonb := '[]'::jsonb;
+  v_el jsonb;
+  v_at timestamptz;
+  v_outside int;
+  c_own constant text := '@(radcliffcg\.com|radcliffconstructiongroup\.com|teamradcliff\.com)$';
+BEGIN
+  IF p_job IS NULL OR p_job !~ '^\d{3}-\d{3}$' OR p_sent IS NULL OR jsonb_typeof(p_sent) <> 'array' THEN
+    RETURN v_out;
+  END IF;
+  FOR v_el IN SELECT * FROM jsonb_array_elements(p_sent) LOOP
+    BEGIN
+      CONTINUE WHEN jsonb_typeof(v_el) <> 'object';
+      CONTINUE WHEN COALESCE(v_el->>'job', '') <> p_job;
+      CONTINUE WHEN COALESCE(v_el->>'file', '') !~* ('^\s*' || p_job || '\M.*(proposal|estimate).*\.pdf\s*$');
+      CONTINUE WHEN COALESCE(v_el->>'by', '') !~* '^[^@\s]+@(radcliffcg\.com|radcliffconstructiongroup\.com)$';
+      CONTINUE WHEN btrim(COALESCE(v_el->>'gmail_id', '')) = '';
+      v_at := (v_el->>'sent_at')::timestamptz;
+      CONTINUE WHEN v_at IS NULL OR v_at > now() + interval '1 day';
+      SELECT count(*) INTO v_outside
+      FROM (
+        SELECT lower(btrim(a)) AS a FROM jsonb_array_elements_text(COALESCE(v_el->'to', '[]'::jsonb)) a
+        UNION ALL
+        SELECT lower(btrim(a)) FROM jsonb_array_elements_text(COALESCE(v_el->'cc', '[]'::jsonb)) a
+      ) x
+      WHERE x.a ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' AND x.a !~* c_own
+        AND x.a NOT IN ('matt.s.radcliff@gmail.com', 'chris.l.radcliff@gmail.com');
+      CONTINUE WHEN v_outside = 0;
+      v_out := v_out || jsonb_build_array(v_el);
+    EXCEPTION WHEN others THEN
+      CONTINUE;  -- an element that cannot be read is not proof
+    END;
+  END LOOP;
+  RETURN v_out;
 END;
 $function$;
 
@@ -81,6 +142,7 @@ DECLARE
   v_id uuid;
   v_number text;
   v_row record;
+  v_sends jsonb;
   c_tol constant numeric := 0.05;
 BEGIN
   IF p_written_by IS NULL OR btrim(p_written_by) = '' THEN
@@ -162,8 +224,16 @@ BEGIN
     RETURN jsonb_build_object('status', 'held', 'reason', 'contract_mismatch', 'job', v_job, 'lines_price', v_price, 'sheet_total_contract', v_sheet_contract);
   END IF;
 
+  -- Was it sent? No proof that the proposal went out to someone outside RCG, no load.
+  v_sends := public.estimate_sync_valid_sends(v_job, p->'sent');
+  IF jsonb_array_length(v_sends) = 0 THEN
+    RETURN jsonb_build_object('status', 'held', 'reason', 'not_sent', 'job', v_job,
+      'detail', 'no sent proposal for this job number in the payload (a PDF named with the job number, from an RCG mailbox, to someone outside RCG)');
+  END IF;
+
   IF p_dry_run THEN
-    RETURN jsonb_build_object('status', 'would_load', 'job', v_job, 'total_cost', v_cost, 'total_amount', v_price, 'lines', jsonb_array_length(v_lines));
+    RETURN jsonb_build_object('status', 'would_load', 'job', v_job, 'total_cost', v_cost, 'total_amount', v_price,
+      'lines', jsonb_array_length(v_lines), 'sends', jsonb_array_length(v_sends));
   END IF;
 
   -- The load: a draft, no contingency, linked to its sheet.
@@ -194,8 +264,73 @@ BEGIN
       v_job, v_row.total_cost, v_sheet_cost, v_row.total_amount, v_sheet_contract;
   END IF;
 
+  -- The proof of sending, kept beside the estimate.
+  INSERT INTO public.estimate_sends (estimate_id, origin, sent_at, sent_by, to_addresses, cc_addresses, subject, attachment_name,
+    gmail_message_id, rfc_message_id, recorded_by)
+  SELECT v_id, 'mailbox', (s->>'sent_at')::timestamptz, lower(s->>'by'),
+    ARRAY(SELECT lower(btrim(a)) FROM jsonb_array_elements_text(COALESCE(s->'to', '[]'::jsonb)) a),
+    ARRAY(SELECT lower(btrim(a)) FROM jsonb_array_elements_text(COALESCE(s->'cc', '[]'::jsonb)) a),
+    left(s->>'subject', 300), btrim(s->>'file'), btrim(s->>'gmail_id'), NULLIF(btrim(COALESCE(s->>'message_id', '')), ''), p_written_by
+  FROM jsonb_array_elements(v_sends) s
+  ON CONFLICT DO NOTHING;
+
   RETURN jsonb_build_object('status', 'loaded', 'job', v_job, 'estimate_id', v_id, 'estimate_number', v_number,
-    'total_cost', v_row.total_cost, 'total_amount', v_row.total_amount, 'lines', jsonb_array_length(v_lines), 'written_by', p_written_by);
+    'total_cost', v_row.total_cost, 'total_amount', v_row.total_amount, 'lines', jsonb_array_length(v_lines),
+    'sends', jsonb_array_length(v_sends), 'written_by', p_written_by);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.estimate_sync_record_sends(p jsonb, p_written_by text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+-- Adds proof of sending to an estimate that was ALREADY loaded from the given sheet (a later resend,
+-- or an estimate loaded before the rule existed). Touches estimate_sends only, never the estimate.
+DECLARE
+  v_job text := btrim(COALESCE(p->>'job', ''));
+  v_sheet_id text := btrim(COALESCE(p->>'sheet_id', ''));
+  v_est record;
+  v_sends jsonb;
+  v_added int;
+  v_total int;
+BEGIN
+  IF p_written_by IS NULL OR btrim(p_written_by) = '' THEN
+    RAISE EXCEPTION 'p_written_by is required (the task or chat name doing the writing)' USING ERRCODE = '22023';
+  END IF;
+  IF auth.uid() IS NOT NULL AND NOT (public.has_role(auth.uid(), 'admin'::app_role) OR public.has_role(auth.uid(), 'manager'::app_role)) THEN
+    RAISE EXCEPTION 'admin or manager role required' USING ERRCODE = '42501';
+  END IF;
+  IF v_job = '' OR v_sheet_id = '' THEN
+    RETURN jsonb_build_object('status', 'held', 'reason', 'bad_payload', 'job', v_job);
+  END IF;
+  SELECT e.id, e.estimate_number INTO v_est
+  FROM public.estimates e JOIN public.projects pr ON pr.id = e.project_id
+  WHERE pr.project_number = v_job AND e.source_sheet_id = v_sheet_id
+  ORDER BY e.created_at DESC LIMIT 1;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('status', 'held', 'reason', 'no_estimate_from_this_sheet', 'job', v_job);
+  END IF;
+  v_sends := public.estimate_sync_valid_sends(v_job, p->'sent');
+  IF jsonb_array_length(v_sends) = 0 THEN
+    RETURN jsonb_build_object('status', 'held', 'reason', 'not_sent', 'job', v_job, 'estimate_number', v_est.estimate_number);
+  END IF;
+  WITH ins AS (
+    INSERT INTO public.estimate_sends (estimate_id, origin, sent_at, sent_by, to_addresses, cc_addresses, subject, attachment_name,
+      gmail_message_id, rfc_message_id, recorded_by)
+    SELECT v_est.id, 'mailbox', (s->>'sent_at')::timestamptz, lower(s->>'by'),
+      ARRAY(SELECT lower(btrim(a)) FROM jsonb_array_elements_text(COALESCE(s->'to', '[]'::jsonb)) a),
+      ARRAY(SELECT lower(btrim(a)) FROM jsonb_array_elements_text(COALESCE(s->'cc', '[]'::jsonb)) a),
+      left(s->>'subject', 300), btrim(s->>'file'), btrim(s->>'gmail_id'), NULLIF(btrim(COALESCE(s->>'message_id', '')), ''), p_written_by
+    FROM jsonb_array_elements(v_sends) s
+    ON CONFLICT DO NOTHING
+    RETURNING 1
+  )
+  SELECT count(*) INTO v_added FROM ins;
+  SELECT count(*) INTO v_total FROM public.estimate_sends WHERE estimate_id = v_est.id;
+  RETURN jsonb_build_object('status', 'recorded', 'job', v_job, 'estimate_id', v_est.id, 'estimate_number', v_est.estimate_number,
+    'added', v_added, 'sends', v_total);
 END;
 $function$;
 
@@ -203,8 +338,14 @@ REVOKE ALL ON FUNCTION public.estimate_sync_state() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.estimate_sync_load(jsonb, text, boolean) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.estimate_sync_state() TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.estimate_sync_load(jsonb, text, boolean) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.estimate_sync_record_sends(jsonb, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.estimate_sync_record_sends(jsonb, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.estimate_sync_valid_sends(text, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.estimate_sync_valid_sends(text, jsonb) TO authenticated, service_role;
 
 -- Rollback:
 --   DROP FUNCTION IF EXISTS public.estimate_sync_load(jsonb, text, boolean);
 --   DROP FUNCTION IF EXISTS public.estimate_sync_state();
+--   DROP FUNCTION IF EXISTS public.estimate_sync_record_sends(jsonb, text);
+--   DROP FUNCTION IF EXISTS public.estimate_sync_valid_sends(text, jsonb);
 -- To remove one loaded estimate (its lines go with it): DELETE FROM estimates WHERE id = '<id>' AND status = 'draft';
