@@ -562,6 +562,13 @@ export type Database = {
           requested_date: string | null
           status: Database["public"]["Enums"]["change_order_status"] | null
           updated_at: string | null
+          source_checked_at: string | null
+          source_file_name: string | null
+          source_sheet_id: string | null
+          source_sheet_modified_at: string | null
+          source_sheet_url: string | null
+          source_tab: string | null
+          source_total_cost: number | null
         }
         Insert: {
           amount?: number | null
@@ -585,6 +592,13 @@ export type Database = {
           requested_date?: string | null
           status?: Database["public"]["Enums"]["change_order_status"] | null
           updated_at?: string | null
+          source_checked_at?: string | null
+          source_file_name?: string | null
+          source_sheet_id?: string | null
+          source_sheet_modified_at?: string | null
+          source_sheet_url?: string | null
+          source_tab?: string | null
+          source_total_cost?: number | null
         }
         Update: {
           amount?: number | null
@@ -608,6 +622,13 @@ export type Database = {
           requested_date?: string | null
           status?: Database["public"]["Enums"]["change_order_status"] | null
           updated_at?: string | null
+          source_checked_at?: string | null
+          source_file_name?: string | null
+          source_sheet_id?: string | null
+          source_sheet_modified_at?: string | null
+          source_sheet_url?: string | null
+          source_tab?: string | null
+          source_total_cost?: number | null
         }
         Relationships: [
           {
@@ -1237,6 +1258,13 @@ export type Database = {
           valid_for_days: number | null
           valid_until: string | null
           version_number: number | null
+          source_checked_at: string | null
+          source_file_name: string | null
+          source_sheet_id: string | null
+          source_sheet_modified_at: string | null
+          source_sheet_url: string | null
+          source_tab: string | null
+          source_total_cost: number | null
         }
         Insert: {
           contingency_amount?: number | null
@@ -1268,6 +1296,13 @@ export type Database = {
           valid_for_days?: number | null
           valid_until?: string | null
           version_number?: number | null
+          source_checked_at?: string | null
+          source_file_name?: string | null
+          source_sheet_id?: string | null
+          source_sheet_modified_at?: string | null
+          source_sheet_url?: string | null
+          source_tab?: string | null
+          source_total_cost?: number | null
         }
         Update: {
           contingency_amount?: number | null
@@ -1299,6 +1334,13 @@ export type Database = {
           valid_for_days?: number | null
           valid_until?: string | null
           version_number?: number | null
+          source_checked_at?: string | null
+          source_file_name?: string | null
+          source_sheet_id?: string | null
+          source_sheet_modified_at?: string | null
+          source_sheet_url?: string | null
+          source_tab?: string | null
+          source_total_cost?: number | null
         }
         Relationships: [
           {

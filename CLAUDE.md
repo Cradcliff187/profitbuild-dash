@@ -198,7 +198,7 @@ Always read full file contents (no truncation) before deploying via MCP. See `.c
 
 ## Database Migrations
 
-**407 sequential migrations** in `supabase/migrations/` (as of Dec 13, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
+**408 sequential migrations** in `supabase/migrations/` (as of Dec 22, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
 
 ### Critical Migration Rules
 
@@ -2229,6 +2229,33 @@ is open (`{ ask: open }`, Gotcha #90a); don't decide the rule from the picker's 
 never test `project_type = 'work_order'` alone to mean "a work order" (it also matches time off and every overhead
 bucket), and a test fixture for a PTO project must use the stored shape (`work_order` / `overhead`). Check:
 `scripts/mobile-harness/note-required.mjs`; unit tests `src/utils/__tests__/timeEntryNoteRule.test.ts`.
+
+### 51. Estimate import proves itself against the sheet; a loaded record links back to its sheet (Dec 22 2026)
+
+Decided by Chris, Dec 22 2026: "let's fix this and don't let it fall short. Put your guardrails in place" and, for anything
+moved into the app from a project sheet, "link directly back to that document ... You can't have bullshit that's fake."
+
+- **The import** ([budgetSheetParser.ts](src/lib/budgetSheetParser.ts), [estimateImportService.ts](src/services/estimateImportService.ts),
+  [ImportEstimateModal](src/components/estimates/ImportEstimateModal.tsx), PR #256): the budget tab is picked by its header
+  (`pickBudgetSheet`), never by position (tab 1 of every project workbook is the proposal). Rows from the header down to the
+  sheet's "Total Cost" row are tagged `base` / `contingency` / `change_order` / `alternate`, and `checkAgainstSheetTotal`
+  finds which sections add up to the sheet's own Total Cost. `matched` = green; `mismatch` = Import is off until the reviewer
+  ticks "Import anyway", and `findRowIssues` names each row whose Total cell is not Labor + Material + Sub. Rows on the sheet
+  but not in the import are listed. The Change Order form passes `mode="change_order"`. A workbook with no budget tab is refused.
+- **Never** loosen the check to make a sheet pass, add a fallback that imports an unchecked total, or put the modal back on
+  "first tab". A sheet that does not add up is a sheet problem for a person to fix.
+- **Link back** (migration `20261222174939_estimate_source_sheet_link`, readable SQL in
+  [docs/estimate-source-link.sql](docs/estimate-source-link.sql)): seven nullable `source_*` columns on `estimates` and
+  `change_orders` (sheet id, sheet URL, tab, file name, the Total Cost it was checked against, when, and the sheet's modified
+  time). Nothing calculates from them. A DB CHECK allows only a `https://docs.google.com/spreadsheets/d/` URL, and
+  [`SourceSheetLink`](src/components/estimates/SourceSheetLink.tsx) renders only such a URL (`isSheetUrl`). Read through
+  [`useSourceSheets`](src/hooks/useSourceSheets.ts) (one bounded request for the ids on screen), not through the estimate
+  mappers. Shown on a project's Estimates tab; the drag-and-drop import does not fill them yet (it has no sheet address),
+  only a load from Drive does.
+- **Test**: `scripts/mobile-harness/import-guardrails.mjs` with `IMPORT_XLSX=<folder of exported project workbooks>` (RCG's
+  files, never committed). Dec 22 2026 on 230 real exports: 226 read from their budget tab, 4 refused, 172 of 178 estimates
+  equal the sheet total, 6 stopped with the row named; the dialog passes 26 of 26 on desktop and phone. That run also found
+  that the phone estimate form had an Import button whose dialog was never mounted.
 
 ---
 
