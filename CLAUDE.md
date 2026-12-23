@@ -141,15 +141,15 @@ The `ai-report-assistant` function uses a generated `kpi-context.generated.ts` f
 
 | Function | verify_jwt | Pinned version | AI Model | API Key Secret |
 |----------|------------|----------------|----------|----------------|
-| `ai-report-assistant` | true | 78 | `gpt-4o-mini` (OpenAI) | `OPENAI_API_KEY` |
+| `ai-report-assistant` | true | 101 | `gpt-4o-mini` (OpenAI) | `OPENAI_API_KEY` |
 
-**PAUSED since Dec 23 2026 (Rule 54). The repo source is ahead of deployed version 78.** Version 78 answers anyone who holds the website's public key (`verify_jwt` accepts that key and the code checked no user), and it runs every query with the service key. Until the patched source is deployed, the service key has no EXECUTE on `execute_ai_query` / `get_database_schema`, so the assistant returns "Sorry, I encountered an error" to everyone. The source in this repo now refuses anyone who is not a signed-in admin or manager (`refuseUnlessAdminOrManager`, same pattern as `scan-receipt`); it has **not been run** (no deploy or sign-in was possible from the session that wrote it). To turn the assistant back on, follow the four steps at "TO TURN THE AI ASSISTANT BACK ON" in [docs/close-public-key-access.sql](docs/close-public-key-access.sql): deploy, check the public key is refused, **then** grant, then ask one question as an admin. Update the pinned version here after the deploy.
+**Guarded since version 101 (Dec 23 2026, Rule 54). Never deploy a version without the caller check.** Versions up to 100 answered anyone who held the website's public key (`verify_jwt` accepts that key and the code checked no user) and ran every query with the service key. Version 101 refuses anyone who is not a signed-in admin or manager before it reads the question (`refuseUnlessAdminOrManager`, same pattern as `scan-receipt`). What was done on Dec 23 2026, in order: the service key's EXECUTE on `execute_ai_query` / `get_database_schema` was revoked (the assistant answered "Sorry, I encountered an error" to everyone for about 40 minutes); the guarded source was run on the Supabase preview copy built for PR #260 (public key 401, made-up token 401, signed in with no role 403, field worker 403, admin and manager let through); PR #260 was merged at 14:33:55 UTC and version 101 was live 57 seconds later; production then refused the public key (401 on an empty and on a real question); only then was the grant put back (migration `20261223144226_resume_ai_report_assistant_database_access`), and the public key was refused again afterwards. **Not checked that day:** a full question asked by a signed-in admin on production (no sign-in was possible from the session). **Two facts tell you the state at any time:** (1) which code is live: an empty question sent with the public key answers 401 from guarded code and 200 `Query is required` from unguarded code; (2) whether the assistant is on: `SELECT has_function_privilege('service_role', 'public.execute_ai_query(text)', 'execute');`. If (1) ever answers 200, revoke first and fix second: the steps are at "IF THE AI FUNCTION EVER ANSWERS THE PUBLIC KEY AGAIN" in [docs/close-public-key-access.sql](docs/close-public-key-access.sql).
 
 **Model history:** Switched from Lovable AI Gateway (`google/gemini-3-flash-preview` via `LOVABLE_API_KEY`) to direct OpenAI API in v5.0.0 (Apr 2026). Reasons: Lovable gateway had 6+ week deployment lag, Gemini Flash preview-tier had inconsistent SQL generation, and `OPENAI_API_KEY` was already configured for 3 other edge functions.
 
 **SQL validation (v5.1.0):** Generated SQL is validated against the live database schema before execution. If the AI hallucinates a column name (e.g., `expenses.total_cost` instead of `expenses.amount`), the validator catches it and auto-corrects with a focused re-prompt containing only the relevant table's actual columns. This eliminates column-not-found errors without needing more few-shot examples.
 
-**Deployment note:** Lovable does NOT reliably auto-deploy this function on git push. Always deploy via Supabase CLI (`supabase functions deploy ai-report-assistant`) or MCP after changes. The file size (~135KB across index.ts + kpi-context.generated.ts) may exceed MCP tool parameter limits — prefer CLI deployment. See "Managing Edge Functions" below for the full CLI flow.
+**Deployment note:** Lovable does NOT reliably auto-deploy this function on git push. Always deploy via Supabase CLI (`supabase functions deploy ai-report-assistant`) or MCP after changes. The file size (~135KB across index.ts + kpi-context.generated.ts) may exceed MCP tool parameter limits — prefer CLI deployment. See "Managing Edge Functions" below for the full CLI flow. **Seen Dec 2026: a merge to `main` deploys it.** The Supabase GitHub integration redeploys edge functions to production within about a minute of a merge (function update times follow the merge times of PRs #249, #250, #252, #257, #259 and #260 by 41 to 83 seconds), and it deploys a PR's functions to that PR's preview branch, where they can be called and tested before the merge. Version 101 went out this way, byte for byte from the repo. Still confirm with the function list after a merge, and deploy by CLI if the version did not move.
 
 ### Managing Edge Functions
 
@@ -200,7 +200,7 @@ Always read full file contents (no truncation) before deploying via MCP. See `.c
 
 ## Database Migrations
 
-**412 sequential migrations** in `supabase/migrations/` (as of Dec 23, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
+**413 sequential migrations** in `supabase/migrations/` (as of Dec 23, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
 
 ### Critical Migration Rules
 
@@ -2325,8 +2325,8 @@ estimate" once the proposal went out to the customer.
 ### 54. The website's public key reaches nothing; reports are admin and manager only (Dec 23 2026)
 
 Decided by Chris, Dec 23 2026 ("close the public access", "Do it"). Readable SQL, checks and undo:
-[docs/close-public-key-access.sql](docs/close-public-key-access.sql) (migrations `20261223135856_close_public_key_access` and
-`20261223140532_pause_ai_report_assistant_database_access`).
+[docs/close-public-key-access.sql](docs/close-public-key-access.sql) (migrations `20261223135856_close_public_key_access`,
+`20261223140532_pause_ai_report_assistant_database_access` and `20261223144226_resume_ai_report_assistant_database_access`).
 
 **What was open.** The public (anon) key ships inside the website. With it and no sign-in, a caller could read every expense
 (3,146 rows), the activity feed and six other tables, **delete expenses**, write change-order lines, run every report, run any
@@ -2349,8 +2349,8 @@ can access everything", which is true of a caller who is not signed in.
 - **`weekly_labor_hours` and `estimate_financial_summary` run with the caller's rights** (`security_invoker = on`), like the
   other two public views. The report engine still reads them as the owner.
 - **`execute_ai_query`, `get_database_schema` and the three `ai_*` helpers are for the AI edge function only.** No signed-in
-  user can call them. The AI assistant itself is paused until its patched function is deployed: see "Critical: AI Report
-  Assistant Version" above.
+  user can call them. The assistant's own database access was switched off until its guarded version (101) was live and
+  seen to refuse the public key, then switched back on the same day: see "Critical: AI Report Assistant Version" above.
 - **Checked, not assumed**: the change was rehearsed in a transaction that rolled itself back, then applied. A real admin and a
   real field worker see the same row count in every table before and after (same checksum); the admin's reports and Profit
   Analysis return the same rows.
@@ -2363,8 +2363,8 @@ user, because the Projects page calls it for every role.
 **Pitfalls:** never `GRANT ... TO anon` or `TO PUBLIC` to make an error go away; never add a SECURITY DEFINER function that
 trusts a caller with no `auth.uid()` unless `anon` cannot run it; an edge function with `verify_jwt` true is NOT signed-in-only
 (the public key passes the gateway), so a function that uses the service key must resolve the user itself, as `scan-receipt`
-does; don't re-grant the service key on the two AI functions before the patched function is deployed and seen to refuse the
-public key. Check any time with the two queries under CHECKS in the docs file.
+does; never deploy `ai-report-assistant` without its caller check, and if it is ever seen to answer the public key, revoke
+the service key on the two AI functions before anything else. Check any time with the two queries under CHECKS in the docs file.
 
 **Approval prompts.** `.claude/settings.json` is committed (the rest of `.claude/` stays ignored). It lists the Supabase
 database tools (read, run SQL, apply a migration, logs, advisors) that run without an approval prompt in any session opened on
