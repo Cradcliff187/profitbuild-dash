@@ -1,6 +1,6 @@
 # Estimates out: lining the app up with what the sales desk now logs
 
-**A review request, Dec 3 2026. Nothing here is built, applied or decided.**
+**A review request, Dec 3 2026, with an update on Dec 23 2026 (section 0). Nothing here is built, applied or decided.**
 
 Written by the RCG Sales chat for Claude Code in this repo, at Chris's request: *"do it as a review. Make sure
 it's aligned ... we're getting its opinion too to do this correctly. And best in class, like top software
@@ -10,6 +10,79 @@ You know this codebase and its rules far better than the chat does. Sections 1 a
 first; if one is wrong, the rest may not hold. Section 4 is the problems. Section 5 is one proposal to react
 to, with the options the chat could see and where it leans. Section 7 is what the chat would like your view
 on. Please push back wherever this cuts against how the app is built.
+
+---
+
+## 0. Update, Dec 23 2026: read this first
+
+Nobody has reviewed this yet, and main has moved under it. On Dec 22 the app got its own record of an
+estimate going out (PRs #256 to #259, Rules 51 to 53). That overtakes part of this document. The chat has
+brought the branch up to main (`5be5e44`) and left sections 1 to 9 as written on Dec 3, so you can see what
+was asked then. Where this section and an older one disagree, this section is the newer reading. Same ask as
+before: check it, and say where it is wrong.
+
+**What the chat read on main**
+
+- Rule 52: estimates load from Matt's budget sheets through `estimate_sync_load`, for **won jobs only**
+  (approved, in progress, complete), as drafts.
+- Rule 53: `estimate_sends` holds proof that an estimate went to the customer. One rule, in `isProofOfSend()`
+  and `estimate_sync_valid_sends()`: a sent message from an RCG mailbox, to an outside address, carrying a PDF
+  whose name starts with the job number and says Proposal or Estimate. Read from matt@, tony@, chris@ and
+  don@ by a daily job in `rcg-gdrive-monitor`. `estimate_id` is required on every row.
+- Rule 46's paragraph "Estimates are NOT a system of record ... no `sent_at`" still stands in `CLAUDE.md`
+  beside Rules 52 and 53.
+
+**What the chat read in production, Dec 23, about 9:40 AM Eastern**
+
+| | `estimate_sends` (the app's sync) | `lead_timeline` rows the mail check marked `looks_like_estimate` |
+|---|---|---|
+| Rows | 24, on 15 jobs | 45, all `target_type = 'job'` |
+| Mailbox | all 24 from matt@ | chris@, matt@ and tony@ are read (not don@) |
+| Job status | all won: 4 approved, 3 in progress, 8 complete | 24 of the 45 are on 21 jobs still at `estimating` |
+| Dates | sent Apr 29 to Dec 21 | newest row written Dec 22 |
+| Same message in both | 15 | 15 |
+
+Nine of the 24 sends are not among the mail check's rows. The chat has not checked why; the mail check looks
+back 75 days and some of those sends are older.
+
+The mail check has been live on the work PC since Dec 4 (section 1 says "test mail only"; that was true on
+Dec 3). A small tuning to its Drive note is open as `rcg-skills` PR #2 and is not merged.
+
+**What this changes below**
+
+- **F3 is no longer true as written.** A record of "sent on this day" exists, for a won job with a
+  sheet-loaded estimate. F4's "no estimate row has been made since September" is out of date too.
+- **Two rules now decide "this e-mail is the estimate."** The app's is strict (PDF, name starts with the
+  job number, says Proposal or Estimate). The mail check's is loose (PDF, Word or Excel; estimate, proposal,
+  quote or pricing in the subject or a file name). The run the chat read on Dec 7 marked four
+  suppliers' and subs' quotes that carried no job number; none of them would pass the app's rule. Two
+  definitions of the same fact will drift.
+- **The two records cover different jobs, and the gap between them is the sales desk's whole question.**
+  `estimate_sends` starts when a job is won. The follow-up Chris asked for on Dec 3 is about an estimate
+  that is out and not answered: a job at `estimating`, which the sync never loads, so it has no estimate
+  row for a send to hang on. Today those sends live only as marked timeline rows (24 rows, 21 jobs).
+- **Proposal C was shaped by "no stored state".** A stored record now exists, so C should be read again from
+  the problem, not from the chat's Dec 3 answer: where does "the estimate went out on this day" live for a
+  job that is not won yet, and can it be the same record and the same rule as Rule 53?
+- **F1 and F2 were checked again at `5be5e44` and still hold.** `TimelineRow` shows `summary` only for
+  `file` rows, and `useLeadTimeline`'s query still reads `target_type = 'lead'` only. A, B, D, E, F and G are
+  untouched by Dec 22 as far as the chat can see.
+
+**What the chat would like your view on, ahead of the eight questions in section 7**
+
+9. Should a send on a job that is not won yet go into `estimate_sends` (which would mean a send can exist
+   without an estimate row), stay a timeline row that one read model joins to `estimate_sends`, or something
+   the chat has not thought of? The chat leans toward one record and one rule, and does not know what that
+   costs the sync's guardrails.
+10. Should the mail check drop its own rule and use the app's? It would then need the rule from one place
+    it can call or copy under a test, the way `decide.ts` and the database share theirs. It would also stop
+    seeing an estimate sent as Word or Excel, or under a file name with no job number. Is that loss real?
+11. Rule 46 and Rule 53 now say different things about estimates in the app. Which sentence of Rule 46
+    still binds: no chase cadence, no reading `estimates.status` as a sales signal, or all of it? The chat
+    has been holding to all of it.
+12. Two jobs now read the same Sent mail every weekday morning: the sync at 5:45 AM from the cloud, and the
+    mail check at 5:45 AM from the work PC. Should one of them be the only reader of "what was sent", with
+    the other reading its result?
 
 ---
 
