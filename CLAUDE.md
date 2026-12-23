@@ -143,6 +143,8 @@ The `ai-report-assistant` function uses a generated `kpi-context.generated.ts` f
 |----------|------------|----------------|----------|----------------|
 | `ai-report-assistant` | true | 78 | `gpt-4o-mini` (OpenAI) | `OPENAI_API_KEY` |
 
+**PAUSED since Dec 23 2026 (Rule 54). The repo source is ahead of deployed version 78.** Version 78 answers anyone who holds the website's public key (`verify_jwt` accepts that key and the code checked no user), and it runs every query with the service key. Until the patched source is deployed, the service key has no EXECUTE on `execute_ai_query` / `get_database_schema`, so the assistant returns "Sorry, I encountered an error" to everyone. The source in this repo now refuses anyone who is not a signed-in admin or manager (`refuseUnlessAdminOrManager`, same pattern as `scan-receipt`); it has **not been run** (no deploy or sign-in was possible from the session that wrote it). To turn the assistant back on, follow the four steps at "TO TURN THE AI ASSISTANT BACK ON" in [docs/close-public-key-access.sql](docs/close-public-key-access.sql): deploy, check the public key is refused, **then** grant, then ask one question as an admin. Update the pinned version here after the deploy.
+
 **Model history:** Switched from Lovable AI Gateway (`google/gemini-3-flash-preview` via `LOVABLE_API_KEY`) to direct OpenAI API in v5.0.0 (Apr 2026). Reasons: Lovable gateway had 6+ week deployment lag, Gemini Flash preview-tier had inconsistent SQL generation, and `OPENAI_API_KEY` was already configured for 3 other edge functions.
 
 **SQL validation (v5.1.0):** Generated SQL is validated against the live database schema before execution. If the AI hallucinates a column name (e.g., `expenses.total_cost` instead of `expenses.amount`), the validator catches it and auto-corrects with a focused re-prompt containing only the relevant table's actual columns. This eliminates column-not-found errors without needing more few-shot examples.
@@ -198,7 +200,7 @@ Always read full file contents (no truncation) before deploying via MCP. See `.c
 
 ## Database Migrations
 
-**410 sequential migrations** in `supabase/migrations/` (as of Dec 22, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
+**412 sequential migrations** in `supabase/migrations/` (as of Dec 23, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
 
 ### Critical Migration Rules
 
@@ -2320,6 +2322,55 @@ estimate" once the proposal went out to the customer.
   write `estimate_sends` from app code other than the future send-from-the-app function; don't let the sync delete an estimate for
   lack of proof (it lists, a person decides); don't treat `changed` as "modified".
 
+### 54. The website's public key reaches nothing; reports are admin and manager only (Dec 23 2026)
+
+Decided by Chris, Dec 23 2026 ("close the public access", "Do it"). Readable SQL, checks and undo:
+[docs/close-public-key-access.sql](docs/close-public-key-access.sql) (migrations `20261223135856_close_public_key_access` and
+`20261223140532_pause_ai_report_assistant_database_access`).
+
+**What was open.** The public (anon) key ships inside the website. With it and no sign-in, a caller could read every expense
+(3,146 rows), the activity feed and six other tables, **delete expenses**, write change-order lines, run every report, run any
+SELECT through `execute_ai_query`, run `delete_project_cascade`, and list or delete the vendor quote files. Two causes: Supabase
+gives the public key every table privilege and EXECUTE on every function by default, and an old rule said "a user with no roles
+can access everything", which is true of a caller who is not signed in.
+
+- **The public key now has one privilege**: SELECT on `company_branding_settings` (the sign-in page asks for it before anyone is
+  signed in; it returns no row, as before). No other table, view, sequence or function in `public`. Proven from outside with the
+  real key: expenses, a report, the AI query function and the project delete all answer 401.
+- **New objects stay closed.** Default privileges for `postgres` no longer grant the public key anything in `public`, and new
+  functions no longer get PUBLIC execute. A new function is callable by signed-in users and the service key. **If a signed-out
+  screen ever needs a table or function, grant it by name in that migration and say why.** An extension installed later may need
+  `GRANT EXECUTE ... TO authenticated` on its functions.
+- **`reports_assert_caller()`** is the one rule for report data: a signed-in caller must be admin or manager; the service key
+  and a direct connection pass. `execute_simple_report` calls it first. A field worker who calls the report engine gets
+  "Reports are for admins and managers".
+- **`can_access_project()` is false for a caller who is not signed in.** Twelve row rules that were true for such a caller were
+  moved from role `public` to `authenticated` (conditions unchanged).
+- **`weekly_labor_hours` and `estimate_financial_summary` run with the caller's rights** (`security_invoker = on`), like the
+  other two public views. The report engine still reads them as the owner.
+- **`execute_ai_query`, `get_database_schema` and the three `ai_*` helpers are for the AI edge function only.** No signed-in
+  user can call them. The AI assistant itself is paused until its patched function is deployed: see "Critical: AI Report
+  Assistant Version" above.
+- **Checked, not assumed**: the change was rehearsed in a transaction that rolled itself back, then applied. A real admin and a
+  real field worker see the same row count in every table before and after (same checksum); the admin's reports and Profit
+  Analysis return the same rows.
+
+**Still true, decide separately:** a SIGNED-IN account with no roles still gets full access (`NOT has_any_role(auth.uid())` in
+about 30 row rules, and the sidebar's `roles.length === 0`). Removing an account's last role widens its access. No such account
+exists, and sign-up is off in Supabase Auth (checked Dec 23 2026). `get_profit_analysis_data()` still answers any signed-in
+user, because the Projects page calls it for every role.
+
+**Pitfalls:** never `GRANT ... TO anon` or `TO PUBLIC` to make an error go away; never add a SECURITY DEFINER function that
+trusts a caller with no `auth.uid()` unless `anon` cannot run it; an edge function with `verify_jwt` true is NOT signed-in-only
+(the public key passes the gateway), so a function that uses the service key must resolve the user itself, as `scan-receipt`
+does; don't re-grant the service key on the two AI functions before the patched function is deployed and seen to refuse the
+public key. Check any time with the two queries under CHECKS in the docs file.
+
+**Approval prompts.** `.claude/settings.json` is committed (the rest of `.claude/` stays ignored). It lists the Supabase
+database tools (read, run SQL, apply a migration, logs, advisors) that run without an approval prompt in any session opened on
+this repo. Chris, Dec 23 2026: "Everything equals approved. There's no need to ask me." Deploying an edge function, creating a
+branch or project, and pausing the project are not on the list.
+
 ---
 
 ## TypeScript Configuration
@@ -2399,6 +2450,8 @@ Set in Supabase Dashboard → Settings → Edge Functions → Secrets:
 | `README.md` | Setup, architecture, deployment, troubleshooting |
 | `PRODUCT_OVERVIEW.md` | Comprehensive feature documentation (all 8 modules) |
 | `.cursorrules` | Cursor IDE pointer to `CLAUDE.md` + Cursor-specific MCP tool names |
+| `.claude/settings.json` | Shared Claude Code settings: the database tools that run without an approval prompt (Rule 54) |
+| `docs/close-public-key-access.sql` | What the public key could reach, the SQL that closed it, checks, undo, and how to turn the AI assistant back on |
 | `supabase/FEATURE_FLAGS_STATUS.md` | Current feature flag states |
 | `DEV_CLEAN_RELOAD.md` | Clearing stale dev cache (service worker) |
 | `docs/` | 200+ documentation files organized by feature area |

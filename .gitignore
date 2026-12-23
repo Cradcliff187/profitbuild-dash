@@ -12,8 +12,10 @@ dist
 dist-ssr
 *.local
 
-# Claude Code local settings (auto-generated permissions, not project config)
-.claude/
+# Claude Code: local files stay out of git; the shared settings file is committed
+# (it holds the list of database tools that run without an approval prompt).
+.claude/*
+!.claude/settings.json
 
 # Serena AI agent config
 .serena/
