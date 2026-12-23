@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { toast } from 'sonner';
+import { useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Loader2, ShieldCheck, Users, UserPlus, KeyRound, Search, X, Trash2, Clock, Mail, Calendar, ChevronDown, Shield } from 'lucide-react';
 import { PageHeader } from '@/components/ui/page-header';
 import { MobilePageWrapper } from '@/components/ui/mobile-page-wrapper';
@@ -110,7 +111,9 @@ export default function RoleManagement() {
   }, [isAdmin, rolesLoading, navigate]);
 
   const loadUsers = useCallback(async () => {
-    setLoading(true);
+    // A reload after a role change keeps the table (and any open dialog — the
+    // "copy the temporary password" screen lives in one) on screen. The flag
+    // starts true, so the skeleton still shows on first load (Gotcha #84).
     try {
       // Get all user auth status using secure RPC function
       const { data: profiles, error: profilesError } = await supabase
@@ -178,6 +181,20 @@ export default function RoleManagement() {
       console.error('Error adding role:', error);
       toast.error(error.message || 'Failed to add role');
     }
+  };
+
+  const { confirm: confirmAction, dialog: confirmDialog } = useConfirmDialog();
+
+  // The × on a role badge used to remove the role on one tap.
+  const confirmAndRemoveRole = async (user: { id: string; full_name?: string | null; email?: string | null }, role: AppRole) => {
+    const roleName = role.replace('_', ' ');
+    const ok = await confirmAction({
+      title: `Remove the ${roleName} role?`,
+      description: `${user.full_name || user.email || 'This user'} will lose ${roleName} access the next time they open the app.`,
+      confirmLabel: 'Remove role',
+      destructive: true,
+    });
+    if (ok) await removeRole(user.id, role);
   };
 
   const removeRole = async (userId: string, role: AppRole) => {
@@ -824,7 +841,7 @@ export default function RoleManagement() {
                                       <Badge key={role} variant="secondary" className="h-6 px-2 text-xs gap-1.5">
                                         {role.replace('_', ' ')}
                                         <button
-                                          onClick={() => removeRole(user.id, role)}
+                                          onClick={() => confirmAndRemoveRole(user, role)}
                                           className="ml-0.5 hover:text-destructive font-bold"
                                         >
                                           ×
@@ -1031,7 +1048,7 @@ export default function RoleManagement() {
                                     <Badge key={role} variant="secondary" className="h-5 px-1.5 text-[10px] gap-1">
                                       {role.replace('_', ' ')}
                                       <button
-                                        onClick={() => removeRole(user.id, role)}
+                                        onClick={() => confirmAndRemoveRole(user, role)}
                                         className="ml-0.5 hover:text-destructive font-bold"
                                       >
                                         ×
@@ -1198,6 +1215,8 @@ export default function RoleManagement() {
           )}
         </CardContent>
       </Card>
+
+      {confirmDialog}
 
       <CreateUserModal
         open={createUserOpen}

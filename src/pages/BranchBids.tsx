@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useHistoryState } from '@/hooks/useHistoryState';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -57,9 +58,11 @@ export default function BranchBids() {
   const [showExportModal, setShowExportModal] = useState(false);
   const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [sortColumn, setSortColumn] = useState<string | null>(null);
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
-  const [pageSize, setPageSize] = useState(50);
+  // Search, filters, sort and page size are remembered per history entry so
+  // Back from a lead brings the list back as it was left.
+  const [sortColumn, setSortColumn] = useHistoryState<string | null>('leads.sortColumn', null);
+  const [sortDirection, setSortDirection] = useHistoryState<'asc' | 'desc'>('leads.sortDirection', 'asc');
+  const [pageSize, setPageSize] = useHistoryState('leads.pageSize', 50);
   
   // Form state
   const [name, setName] = useState('');
@@ -108,7 +111,7 @@ export default function BranchBids() {
     localStorage.setItem(COLUMN_ORDER_KEY, JSON.stringify(columnOrder));
   }, [columnOrder]);
 
-  const [filters, setFilters] = useState<BidSearchFilters>({ ...DEFAULT_BID_FILTERS });
+  const [filters, setFilters] = useHistoryState<BidSearchFilters>('leads.filters', () => ({ ...DEFAULT_BID_FILTERS }));
 
   // Fetch all bids
   const { data: bids, isLoading } = useQuery({
@@ -374,6 +377,7 @@ export default function BranchBids() {
     totalItems: sortedBids.length,
     pageSize,
     initialPage: 1,
+    historyKey: 'leads.page',
   });
 
   const paginatedBids = useMemo(() => {
@@ -586,7 +590,11 @@ export default function BranchBids() {
       {/* Mobile FAB — PageHeader hides actions on mobile so we surface the
           primary action here. Matches canonical Expenses / Projects pattern. */}
       {isMobile && (
-        <Button
+        <>
+          {/* In-flow room for the floating button, so at the end of the list it
+              does not sit on top of the last row. */}
+          <div className="h-20" aria-hidden="true" />
+          <Button
           variant="default"
           onClick={() => setShowCreateDialog(true)}
           size="icon"
@@ -594,6 +602,7 @@ export default function BranchBids() {
         >
           <Plus className="h-6 w-6 !text-white" />
         </Button>
+        </>
       )}
 
       {/* Create Dialog — makes a LEAD. Never a project, never a project number. */}

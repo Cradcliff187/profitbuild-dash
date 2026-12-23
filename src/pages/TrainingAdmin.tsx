@@ -55,6 +55,7 @@ import { DatePickerPopover } from '@/components/ui/date-picker-popover';
 import { format } from 'date-fns';
 import { uploadTrainingFile, deleteTrainingFile } from '@/utils/trainingStorage';
 import { Upload } from 'lucide-react';
+import { useBusyAction } from '@/hooks/useBusyAction';
 
 // Form schema for training content
 const trainingContentSchema = z.object({
@@ -307,6 +308,9 @@ export default function TrainingAdmin() {
       }
     }
   };
+  // A second tap would e-mail every assignee twice / insert the content twice.
+  const [assignOnce, assigning] = useBusyAction(handleAssignmentSubmit);
+  const [submitContentOnce, savingContent] = useBusyAction(handleFormSubmit);
 
 
   const toggleUserSelection = (userId: string) => {
@@ -720,7 +724,7 @@ export default function TrainingAdmin() {
             </SheetDescription>
           </SheetHeader>
           
-          <form onSubmit={form.handleSubmit(handleFormSubmit)} className="space-y-4 mt-6">
+          <form onSubmit={form.handleSubmit(submitContentOnce)} className="space-y-4 mt-6">
             <div className="space-y-2">
               <Label htmlFor="title">Title *</Label>
               <Input
@@ -928,8 +932,8 @@ export default function TrainingAdmin() {
             </div>
 
             <div className="flex gap-2 pt-4">
-              <Button type="submit" className="flex-1 min-h-[44px] sm:min-h-0">
-                {editContent ? 'Update' : 'Create'}
+              <Button type="submit" className="flex-1 min-h-[44px] sm:min-h-0" disabled={savingContent}>
+                {savingContent ? 'Saving...' : editContent ? 'Update' : 'Create'}
               </Button>
               <Button type="button" variant="outline" onClick={() => setCreateSheetOpen(false)} className="min-h-[44px] sm:min-h-0">
                 Cancel
@@ -1058,8 +1062,8 @@ export default function TrainingAdmin() {
             </div>
 
             <div className="flex gap-2 pt-4">
-              <Button onClick={handleAssignmentSubmit} className="flex-1 min-h-[44px] sm:min-h-0" disabled={selectedUserIds.size === 0}>
-                Assign Training
+              <Button onClick={assignOnce} className="flex-1 min-h-[44px] sm:min-h-0" disabled={assigning || selectedUserIds.size === 0}>
+                {assigning ? 'Assigning...' : 'Assign Training'}
               </Button>
               <Button type="button" variant="outline" onClick={() => setAssignSheetOpen(false)} className="min-h-[44px] sm:min-h-0">
                 Cancel
@@ -1089,7 +1093,11 @@ export default function TrainingAdmin() {
 
       {/* Mobile FAB */}
       {isMobile && (
-        <Button
+        <>
+          {/* In-flow room for the floating button, so at the end of the list it
+              does not sit on top of the last row. */}
+          <div className="h-20" aria-hidden="true" />
+          <Button
           variant="default"
           onClick={handleCreate}
           size="icon"
@@ -1097,6 +1105,7 @@ export default function TrainingAdmin() {
         >
           <Plus className="h-6 w-6 !text-white" />
         </Button>
+        </>
       )}
     </MobilePageWrapper>
   );

@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useEffect, useMemo, lazy, Suspense } from 'react';
+import { useNavigate } from "react-router-dom";
 import { Upload, FileText, AlertCircle, CheckCircle, CheckCircle2, ChevronDown, ChevronRight, Info } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
@@ -159,15 +160,14 @@ interface ExpenseImportModalProps {
   open: boolean;
   onClose: () => void;
   onSuccess: () => void;
-  estimates: any[];
 }
 
 export const ExpenseImportModal: React.FC<ExpenseImportModalProps> = ({ 
   open, 
   onClose, 
-  onSuccess, 
-  estimates 
+  onSuccess
 }) => {
+  const navigate = useNavigate();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [csvData, setCsvData] = useState<TransactionCSVRow[]>([]);
   const [headers, setHeaders] = useState<string[]>([]);
@@ -2436,7 +2436,7 @@ export const ExpenseImportModal: React.FC<ExpenseImportModalProps> = ({
                 <Button onClick={() => {
                   handleClose();
                   // Navigate to projects page to view the unassigned project
-                  window.location.href = '/projects';
+                  navigate('/projects');
                 }}>
                   View Unassigned Project
                 </Button>

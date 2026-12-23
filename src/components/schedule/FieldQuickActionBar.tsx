@@ -74,6 +74,8 @@ export function FieldQuickActionBar({ projectId, onNoteCreated }: FieldQuickActi
     const { error } = await uploadProjectMedia({
       projectId,
       file,
+      // Phone photos are 3–15 MB; store a 1920px copy like the camera pages do.
+      shrinkImage: true,
       uploadSource,
       latitude: loc?.latitude,
       longitude: loc?.longitude,

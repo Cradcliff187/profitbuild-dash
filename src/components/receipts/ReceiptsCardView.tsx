@@ -7,6 +7,7 @@
  * row's overflow menu.
  */
 import React, { useMemo } from 'react';
+import { useBusyKeys } from "@/hooks/useBusyAction";
 import { format } from 'date-fns';
 import { CheckCircle, XCircle, Edit, Trash2, Download, MoreVertical, Receipt, Check } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
@@ -26,7 +27,7 @@ interface ReceiptsCardViewProps {
   selectedIds: string[];
   onSelectOne: (id: string, checked: boolean) => void;
   onViewReceipt: (receipt: UnifiedReceipt) => void;
-  onApprove: (receiptId: string) => void;
+  onApprove: (receiptId: string) => void | Promise<void>;
   onReject: (receiptId: string) => void;
   onEdit: (receipt: UnifiedReceipt) => void;
   onDelete: (receiptId: string, receiptType: 'time_entry' | 'standalone') => void;
@@ -79,6 +80,9 @@ const ReceiptsCardViewComponent: React.FC<ReceiptsCardViewProps> = ({
   onBulkDelete,
   onClearSelection,
 }) => {
+  // Approve shows nothing until the network answers; without this a second tap
+  // fired a second request (and a second "approved" toast).
+  const rowBusy = useBusyKeys();
   // Group consecutive rows that share a date (the list arrives sorted).
   const groups = useMemo(() => {
     const out: { key: string; receipts: UnifiedReceipt[]; total: number }[] = [];
@@ -253,11 +257,16 @@ const ReceiptsCardViewComponent: React.FC<ReceiptsCardViewProps> = ({
                     )}
                     {status === 'pending' && (
                       <div className="flex gap-2 px-3 pb-2.5">
-                        <Button size="sm" className="h-10 flex-1" onClick={() => onApprove(receipt.id)}>
+                        <Button
+                          size="sm"
+                          className="h-10 flex-1"
+                          disabled={rowBusy.isBusy(receipt.id)}
+                          onClick={() => rowBusy.run(receipt.id, () => onApprove(receipt.id))}
+                        >
                           <CheckCircle className="mr-1.5 h-4 w-4" />
-                          Approve
+                          {rowBusy.isBusy(receipt.id) ? 'Approving...' : 'Approve'}
                         </Button>
-                        <Button size="sm" variant="outline" className="h-10 flex-1" onClick={() => onReject(receipt.id)}>
+                        <Button size="sm" variant="outline" className="h-10 flex-1" disabled={rowBusy.isBusy(receipt.id)} onClick={() => onReject(receipt.id)}>
                           <XCircle className="mr-1.5 h-4 w-4" />
                           Reject
                         </Button>

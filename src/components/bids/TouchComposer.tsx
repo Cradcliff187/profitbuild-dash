@@ -323,7 +323,7 @@ export function TouchComposer({
       {/* Gotcha #72: width-capped bottom sheets center with inset-x-0 mx-auto, never a transform. */}
       <SheetContent
         side="bottom"
-        className="inset-x-0 mx-auto flex max-h-[92vh] w-full flex-col overflow-y-auto rounded-t-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:max-w-xl"
+        className="inset-x-0 mx-auto flex max-h-[92vh] w-full flex-col overflow-y-auto touch-pan-y rounded-t-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:max-w-xl"
       >
         <SheetHeader className="text-left">
           <SheetTitle>Log a touch</SheetTitle>

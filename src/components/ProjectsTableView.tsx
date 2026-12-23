@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { Plus, MoreHorizontal, Building2, Edit, Eye, Archive, Calendar, Clock, AlertTriangle, Filter, Trash2, ChevronsUpDown, ChevronUp, ChevronDown, Loader2 } from "lucide-react";
 import { ProjectStatusSelector } from "@/components/ProjectStatusSelector";
 import { Badge } from "@/components/ui/badge";
@@ -88,6 +89,7 @@ export const ProjectsTableView = ({
   onPageChange,
   onRefresh,
 }: ProjectsTableViewProps) => {
+  const navigate = useNavigate();
   const isMobile = useIsMobile();
   const [deleteConfirm, setDeleteConfirm] = useState<{open: boolean; project: Project | null}>({
     open: false,
@@ -249,7 +251,7 @@ export const ProjectsTableView = ({
   }, [columnOrder]);
 
   const handleViewDetails = (project: Project) => {
-    window.location.href = `/projects/${project.id}`;
+    navigate(`/projects/${project.id}`);
   };
 
 
@@ -1325,7 +1327,7 @@ export const ProjectsTableView = ({
         {/* Flat table structure */}
         <Card className="overflow-hidden">
           <CardContent className="p-0">
-            <div className="overflow-auto" style={{ maxHeight: 'calc(100vh - 400px)' }}>
+            <div data-scroll-restore="projects-table" className="overflow-auto" style={{ maxHeight: 'calc(100vh - 400px)' }}>
               <Table>
                 <TableHeader className="sticky top-0 bg-muted z-20 border-b">
                   <TableRow className="h-8">

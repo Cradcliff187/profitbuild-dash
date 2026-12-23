@@ -1024,6 +1024,59 @@ function wantsDetailedData(query: string): boolean {
 }
 
 // ============================================================================
+// CALLER CHECK
+// ============================================================================
+// verify_jwt at the gateway accepts any token signed for this project. That
+// includes the public (anon) key that ships in the website, so the gateway
+// alone lets anyone in. Everything below runs with the service key, so the
+// function itself confirms that a real person is signed in and that they are
+// an admin or a manager: the same rule as public.reports_assert_caller() for
+// the report engine (CLAUDE.md Rule 54). Returns a Response to send back when
+// the caller is refused, or null when the caller may go on.
+async function refuseUnlessAdminOrManager(req: Request): Promise<Response | null> {
+  const refuse = (status: number, error: string, answer: string) =>
+    new Response(JSON.stringify({ error, answer }), {
+      status,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+
+  const authHeader = req.headers.get("Authorization");
+  if (!authHeader) {
+    return refuse(401, "Missing authorization header", "Sign in to use the AI assistant.");
+  }
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+
+  // Same pattern as scan-receipt: the caller's own token decides who they are.
+  const userClient = createClient(supabaseUrl, anonKey, {
+    global: { headers: { Authorization: authHeader } },
+  });
+  const { data: userData, error: userError } = await userClient.auth.getUser();
+  if (userError || !userData?.user) {
+    return refuse(401, "Unauthorized", "Sign in to use the AI assistant.");
+  }
+
+  const roleClient = createClient(supabaseUrl, serviceKey);
+  const { data: roleRows, error: roleError } = await roleClient
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userData.user.id);
+  if (roleError) {
+    console.error("[AI] Role check failed:", roleError.message);
+    return refuse(500, "Could not check the caller's role", "The AI assistant could not confirm your access. Please try again.");
+  }
+  const allowed = (roleRows || []).some(
+    (r: { role: string }) => r.role === "admin" || r.role === "manager"
+  );
+  if (!allowed) {
+    return refuse(403, "Admin or manager role required", "The AI assistant is for admins and managers.");
+  }
+  return null;
+}
+
+// ============================================================================
 // MAIN HANDLER
 // ============================================================================
 
@@ -1055,6 +1108,12 @@ serve(async (req) => {
 
   try {
     queryStartTime = Date.now();
+
+    // Who is asking? Refuse anyone who is not a signed-in admin or manager
+    // before reading the question or touching OpenAI or the database.
+    const refusal = await refuseUnlessAdminOrManager(req);
+    if (refusal) return refusal;
+
     const requestBody = await req.json();
     query = requestBody.query;
     const rawHistory = requestBody.conversationHistory || [];

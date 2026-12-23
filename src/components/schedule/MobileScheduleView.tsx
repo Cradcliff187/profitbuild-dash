@@ -234,12 +234,14 @@ export function MobileScheduleView({
   const notesCount = useQuery({
     queryKey: ["project-notes-count", projectId],
     queryFn: async () => {
-      const { data, error } = await supabase
+      // Ask for the number, not the rows: a count needs no download (and is
+      // not cut off at 1,000 the way a list of ids is).
+      const { count, error } = await supabase
         .from("project_notes")
-        .select("id")
+        .select("id", { count: "exact", head: true })
         .eq("project_id", projectId);
       if (error) throw error;
-      return data?.length || 0;
+      return count || 0;
     },
     enabled: !!projectId,
   });
@@ -250,17 +252,17 @@ export function MobileScheduleView({
     queryKey: ["project-media-count", projectId],
     queryFn: async () => {
       const [mediaRes, notesRes] = await Promise.all([
-        supabase.from("project_media").select("id").eq("project_id", projectId),
+        supabase.from("project_media").select("id", { count: "exact", head: true }).eq("project_id", projectId),
         supabase
           .from("project_notes")
-          .select("id")
+          .select("id", { count: "exact", head: true })
           .eq("project_id", projectId)
           .not("attachment_url", "is", null)
           .in("attachment_type", ["image", "video"]),
       ]);
       if (mediaRes.error) throw mediaRes.error;
       if (notesRes.error) throw notesRes.error;
-      return (mediaRes.data?.length || 0) + (notesRes.data?.length || 0);
+      return (mediaRes.count || 0) + (notesRes.count || 0);
     },
     enabled: !!projectId,
   });
@@ -271,9 +273,9 @@ export function MobileScheduleView({
   const docsCount = useQuery({
     queryKey: ["project-docs-count", projectId],
     queryFn: async () => {
-      const { data, error } = await supabase
+      const { count, error } = await supabase
         .from("project_documents")
-        .select("id")
+        .select("id", { count: "exact", head: true })
         .eq("project_id", projectId)
         .in("document_type", [
           "drawing",
@@ -283,7 +285,7 @@ export function MobileScheduleView({
           "other",
         ]);
       if (error) throw error;
-      return data?.length || 0;
+      return count || 0;
     },
     enabled: !!projectId,
   });
@@ -482,7 +484,10 @@ export function MobileScheduleView({
         </div>
 
         {subPage === "schedule" &&
-          (error ? (
+          // The error card only when there is nothing to show. A failed
+          // background reload must not replace tasks that are still in memory
+          // (and unmount an open task or note sheet with them).
+          (error && !tasks.length ? (
             <Card className="p-6 text-center">
               <p className="text-sm font-medium mb-1">
                 Couldn't load the schedule

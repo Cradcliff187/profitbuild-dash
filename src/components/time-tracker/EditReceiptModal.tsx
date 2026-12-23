@@ -8,6 +8,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { NativeSelect } from '@/components/ui/native-select';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { toast } from 'sonner';
+import { shrinkPhotoBlob } from '@/utils/shrinkPhoto';
 import { cn } from '@/lib/utils';
 import { Camera } from 'lucide-react';
 import { isIOSPWA } from '@/utils/platform';
@@ -249,7 +250,7 @@ export const EditReceiptModal = ({ open, onClose, onSuccess, receipt }: EditRece
         // In-memory auth user (Gotcha #63) — no network round-trip on save.
         if (!user) throw new Error('Not authenticated');
 
-        const blob = await fetch(capturedPhoto).then(r => r.blob());
+        const blob = await shrinkPhotoBlob(await fetch(capturedPhoto).then(r => r.blob()));
         const fileName = `receipt_${Date.now()}.jpg`;
         const filePath = `${user.id}/receipts/${fileName}`;
 

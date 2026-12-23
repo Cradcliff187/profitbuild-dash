@@ -67,7 +67,7 @@ export const EstimateActionsMenu = ({
     // Navigate to quotes page with estimate and project pre-selected
     // Include returnUrl to go back to estimates page
     const returnUrl = encodeURIComponent('/estimates');
-    window.location.href = `/quotes?projectId=${estimate.project_id}&estimateId=${estimate.id}&returnUrl=${returnUrl}`;
+    navigate(`/quotes?projectId=${estimate.project_id}&estimateId=${estimate.id}&returnUrl=${returnUrl}`);
   };
 
   const hasLineItems = estimate.lineItems && estimate.lineItems.length > 0;

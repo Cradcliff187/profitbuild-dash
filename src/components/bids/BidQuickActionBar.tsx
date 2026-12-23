@@ -26,7 +26,7 @@ interface BidQuickActionBarProps {
 export function BidQuickActionBar({ bidId, currentNextStep, onUploaded }: BidQuickActionBarProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { upload, isUploading } = useBidMediaUpload();
+  const { uploadWithOutcome, isUploading } = useBidMediaUpload();
   const attachInputRef = useRef<HTMLInputElement>(null);
   const [composerOpen, setComposerOpen] = useState(false);
 
@@ -39,10 +39,14 @@ export function BidQuickActionBar({ bidId, currentNextStep, onUploaded }: BidQui
     const progress = createUploadProgressToast(files.length);
     const results = [];
     let failures = 0;
+    // Offline: the file is saved to send later. That is not a failure, and the
+    // upload hook has already told the user it is queued.
+    let queued = 0;
     for (const [index, file] of files.entries()) {
       progress.progress(index + 1);
-      const result = await upload({ bid_id: bidId, file, upload_source: 'web' });
-      if (result) results.push(result);
+      const result = await uploadWithOutcome({ bid_id: bidId, file, upload_source: 'web' });
+      if (result.outcome === 'uploaded') results.push(result.media);
+      else if (result.outcome === 'queued') queued++;
       else failures++;
     }
 
@@ -53,8 +57,10 @@ export function BidQuickActionBar({ bidId, currentNextStep, onUploaded }: BidQui
       progress.success(files.length > 1 ? `Uploaded ${results.length}` : 'Uploaded');
       if (failures) toast.error(`${failures} file${failures > 1 ? 's' : ''} failed to upload`);
       onUploaded?.(allDocs ? 'documents' : 'media');
-    } else {
+    } else if (failures) {
       progress.error(`${failures} file${failures > 1 ? 's' : ''} failed to upload`);
+    } else if (queued) {
+      progress.dismiss();
     }
   };
 

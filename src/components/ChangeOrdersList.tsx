@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from "react";
+import { useBusyKeys } from "@/hooks/useBusyAction";
 import { useQueryClient } from '@tanstack/react-query';
 import { Edit, Trash2, CheckCircle, X, MoreHorizontal, Link as LinkIcon, Plus, FileText, Search, Filter } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -44,6 +45,10 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
 }) => {
   const [changeOrders, setChangeOrders] = useState<ChangeOrder[]>([]);
   const [loading, setLoading] = useState(true);
+  // One action per change order at a time. Approve runs five or six requests
+  // and inserts an accepted quote on the way; a second tap during that window
+  // could insert a second one (doubling the committed cost) — see useBusyAction.
+  const rowBusy = useBusyKeys();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<ChangeOrderStatus | 'all'>('all');
   const { user } = useAuth();
@@ -53,7 +58,8 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
 
   const fetchChangeOrders = async () => {
     try {
-      setLoading(true);
+      // A reload keeps the list on screen; `loading` starts true, so the first
+      // load still shows "Loading change orders..." (Gotcha #84).
       const { data, error } = await supabase
         .from('change_orders')
         .select(`
@@ -78,6 +84,16 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
       fetchChangeOrders();
     }
   }, [projectId]);
+
+  // The create / edit form lives in a modal owned by the project page. When it
+  // closes, reload — a new or edited change order used to stay invisible until
+  // you left the page and came back.
+  const modalWasOpenRef = useRef(false);
+  useEffect(() => {
+    if (modalWasOpenRef.current && !isChangeOrderModalOpen && projectId) fetchChangeOrders();
+    modalWasOpenRef.current = isChangeOrderModalOpen;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isChangeOrderModalOpen]);
 
   const handleDelete = async (id: string) => {
     try {
@@ -468,7 +484,7 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
                                 </AlertDialogHeader>
                                 <AlertDialogFooter>
                                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                  <AlertDialogAction onClick={() => handleApprove(changeOrder)}>
+                                  <AlertDialogAction onClick={() => rowBusy.run(changeOrder.id, () => handleApprove(changeOrder))}>
                                     Approve
                                   </AlertDialogAction>
                                 </AlertDialogFooter>
@@ -489,7 +505,7 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
                                 </AlertDialogHeader>
                                 <AlertDialogFooter>
                                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                  <AlertDialogAction onClick={() => handleReject(changeOrder)} className="bg-red-600 hover:bg-red-700">
+                                  <AlertDialogAction onClick={() => rowBusy.run(changeOrder.id, () => handleReject(changeOrder))} className="bg-red-600 hover:bg-red-700">
                                     Reject
                                   </AlertDialogAction>
                                 </AlertDialogFooter>
@@ -527,7 +543,7 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
                             </AlertDialogHeader>
                             <AlertDialogFooter>
                               <AlertDialogCancel>Cancel</AlertDialogCancel>
-                              <AlertDialogAction onClick={() => handleDelete(changeOrder.id)}>
+                              <AlertDialogAction onClick={() => rowBusy.run(changeOrder.id, () => handleDelete(changeOrder.id))}>
                                 Delete
                               </AlertDialogAction>
                             </AlertDialogFooter>
@@ -661,7 +677,7 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
                                     </AlertDialogHeader>
                                     <AlertDialogFooter>
                                       <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                      <AlertDialogAction onClick={() => handleApprove(changeOrder)}>
+                                      <AlertDialogAction onClick={() => rowBusy.run(changeOrder.id, () => handleApprove(changeOrder))}>
                                         Approve
                                       </AlertDialogAction>
                                     </AlertDialogFooter>
@@ -683,7 +699,7 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
                                     </AlertDialogHeader>
                                     <AlertDialogFooter>
                                       <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                      <AlertDialogAction onClick={() => handleReject(changeOrder)} className="bg-red-600 hover:bg-red-700">
+                                      <AlertDialogAction onClick={() => rowBusy.run(changeOrder.id, () => handleReject(changeOrder))} className="bg-red-600 hover:bg-red-700">
                                         Reject
                                       </AlertDialogAction>
                                     </AlertDialogFooter>
@@ -725,7 +741,7 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
                                 </AlertDialogHeader>
                                 <AlertDialogFooter>
                                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                  <AlertDialogAction onClick={() => handleDelete(changeOrder.id)}>
+                                  <AlertDialogAction onClick={() => rowBusy.run(changeOrder.id, () => handleDelete(changeOrder.id))}>
                                     Delete
                                   </AlertDialogAction>
                                 </AlertDialogFooter>
@@ -824,7 +840,9 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
             onCreateNew();
           }}
           size="icon"
-          className="fixed bottom-6 right-6 h-14 w-14 rounded-full shadow-lg z-[60] pointer-events-auto"
+          // Sits ABOVE the project bottom bar (Note / Camera / Attach, ~77px tall):
+          // at bottom-6 it covered Attach. z-40 = same layer as the bar, below sheets.
+          className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] right-6 h-14 w-14 rounded-full shadow-lg z-40 pointer-events-auto"
         >
           <Plus className="h-6 w-6 !text-white" />
         </Button>

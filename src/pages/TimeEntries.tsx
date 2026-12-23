@@ -4,6 +4,7 @@ import { ClipboardCheck, FileImage, Plus, Download, AlertCircle, Clock } from "l
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useKeepVisitedTabs } from "@/hooks/useKeepVisitedTabs";
 import { MobileTabSelector } from "@/components/ui/mobile-tab-selector";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -47,7 +48,9 @@ import { useTimeEntrySorting } from "@/hooks/useTimeEntrySorting";
 import { useTimeEntryActions } from "@/hooks/useTimeEntryActions";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { getProjectCategoryOrFilter } from "@/utils/sandboxPreferences";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { receiptQueryKeys } from "@/hooks/useReceiptsData";
+import { useRefreshOnReturn } from "@/hooks/useRefreshOnReturn";
 import { cn } from "@/lib/utils";
 import { TeamTimesheet } from "@/components/timesheet/TimesheetWeek";
 import { invalidateFieldTimeQueries, type FieldTimeEntry } from "@/components/field-time/fieldTimeData";
@@ -68,6 +71,17 @@ const toListItem = (entry: FieldTimeEntry): TimeEntryListItem =>
     project_number: entry.project?.project_number ?? "",
     project_name: entry.project?.project_name ?? "",
   }) as unknown as TimeEntryListItem;
+
+
+/** Returns `prev` when `next` holds the same data, so React skips the re-render. */
+function keepIfSame<T>(prev: T, next: T): T {
+  if (prev === next) return prev;
+  try {
+    return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+  } catch {
+    return next;
+  }
+}
 
 const TimeEntriesPage = () => {
   const isMobile = useIsMobile();
@@ -151,11 +165,6 @@ const TimeEntriesPage = () => {
   const [totalHours, setTotalHours] = useState(0);
   const [totalAmount, setTotalAmount] = useState(0);
 
-  // Receipt count for badge
-  const [receiptCount, setReceiptCount] = useState(0);
-  
-  // Pending time entries count for badge (all pending, not filtered)
-  const [pendingTimeEntriesCount, setPendingTimeEntriesCount] = useState(0);
 
   // Debounce filters to prevent rapid refetches (500ms delay)
   const debouncedFilters = useDebounce(filters, 500);
@@ -167,7 +176,6 @@ const TimeEntriesPage = () => {
   const {
     entries: timeEntries,
     loading,
-    statistics,
     totalCount,
     refetch: refreshTimeEntries,
   } = useTimeEntries(debouncedFilters, pageSize, currentPage);
@@ -224,6 +232,10 @@ const TimeEntriesPage = () => {
   const canApproveTimeEntries = isAdmin || isManager;
   const canRejectTimeEntries = isAdmin || isManager;
   const canCreateTimeEntry = isAdmin || isManager;
+
+  // A tab keeps its filters and loaded rows after a look at the other tab:
+  // once opened it stays mounted, hidden.
+  const keepTab = useKeepVisitedTabs(activeTab);
 
   // Sync tab with URL parameter changes
   useEffect(() => {
@@ -307,10 +319,14 @@ const TimeEntriesPage = () => {
     if (activeTab === "receipts" && receiptsManagementRef.current) {
       const interval = setInterval(() => {
         if (receiptsManagementRef.current) {
+          // keepIfSame: the child hands back fresh objects on every render, so
+          // a plain set here re-rendered this page, which re-rendered the
+          // child, which made new objects for the next tick — the Receipts tab
+          // re-rendered twice a second for as long as it was open.
           const stats = receiptsManagementRef.current.getStatistics();
-          setReceiptStatistics(stats);
+          setReceiptStatistics((prev) => keepIfSame(prev, stats));
           const filters = receiptsManagementRef.current.getFilters();
-          setReceiptFilters(filters);
+          setReceiptFilters((prev) => keepIfSame(prev, filters));
           
           // Also sync payees and projects periodically
           const payees = receiptsManagementRef.current.getPayees();
@@ -318,14 +334,14 @@ const TimeEntriesPage = () => {
           
           // Only update if we have data (don't overwrite with empty arrays)
           if (payees.length > 0) {
-            setReceiptPayees(payees);
+            setReceiptPayees((prev) => keepIfSame(prev, payees));
           }
           if (projects.length > 0) {
-            setReceiptProjects(projects);
+            setReceiptProjects((prev) => keepIfSame(prev, projects));
           }
           const submitters = receiptsManagementRef.current.getSubmitters();
           if (submitters.length > 0) {
-            setReceiptSubmitters(submitters);
+            setReceiptSubmitters((prev) => keepIfSame(prev, submitters));
           }
           
           const count = receiptsManagementRef.current.getFilteredCount();
@@ -398,12 +414,25 @@ const TimeEntriesPage = () => {
 
   // Handler for reject dialog
   const handleReject = async (reason: string) => {
-    await actions.handleReject(selection.selectedIds, reason);
+    return actions.handleReject(selection.selectedIds, reason);
   };
 
-  // Fetch pending time entries count (all pending, not filtered)
-  const fetchPendingTimeEntriesCount = async () => {
-    try {
+  // The two tab badges: everything waiting for approval, whatever the filters.
+  //
+  // No live (realtime) listeners here. There were two, on the whole `expenses`
+  // and `receipts` tables: every change by anyone re-ran these counts
+  // (Gotcha #94b). They are plain queries now:
+  // - refreshed at once by every action on this page (the keys sit under the
+  //   prefixes those actions already invalidate),
+  // - re-checked every two minutes while the page is on screen, so a badge left
+  //   open on a desk still moves,
+  // - and refreshed with both lists when you come back to the app or window.
+  const { data: pendingTimeEntriesCount = 0 } = useQuery({
+    // "field-time-" so invalidateFieldTimeQueries() covers it (Rule 47).
+    queryKey: ["field-time-pending-approval-count"],
+    staleTime: 30_000,
+    refetchInterval: 2 * 60_000,
+    queryFn: async () => {
       // Canonical `is_time_entry` count — matches the table exactly so the badge
       // can never again count rows the table can't display (see src/utils/timeEntries.ts).
       const { count, error } = await supabase
@@ -412,84 +441,24 @@ const TimeEntriesPage = () => {
         .eq("is_time_entry", true)
         .or(EXCLUDE_ACTIVE_TIMERS_OR)
         .or(PENDING_APPROVAL_OR);
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
 
-      if (error) {
-        console.error("Error fetching pending time entries count:", error);
-        return;
-      }
-      
-      setPendingTimeEntriesCount(count || 0);
-    } catch (error) {
-      console.error("Error fetching pending time entries count:", error);
-    }
-  };
-
-  // Fetch pending receipts count (only from receipts table)
-  const fetchReceiptCount = async () => {
-    try {
+  const { data: receiptCount = 0 } = useQuery({
+    queryKey: receiptQueryKeys.pendingCount(),
+    staleTime: 30_000,
+    refetchInterval: 2 * 60_000,
+    queryFn: async () => {
       const { count, error } = await supabase
         .from("receipts")
         .select("*", { count: "exact", head: true })
         .or(PENDING_APPROVAL_OR);
-
-      if (error) {
-        console.error("Error fetching pending receipts count:", error);
-        return;
-      }
-      
-      setReceiptCount(count || 0);
-    } catch (error) {
-      console.error("Error fetching receipt count:", error);
-    }
-  };
-
-  // Set up real-time updates for pending time entries count
-  useEffect(() => {
-    fetchPendingTimeEntriesCount();
-    
-    const timeEntriesChannel = supabase
-      .channel("time-entries-count-updates")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          // No category filter: the count now spans internal labor AND
-          // subcontractor time (via is_time_entry), so refresh on any expenses change.
-          table: "expenses",
-        },
-        () => {
-          fetchPendingTimeEntriesCount();
-        },
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(timeEntriesChannel);
-    };
-  }, []);
-
-  // Set up real-time updates for receipt count
-  useEffect(() => {
-    fetchReceiptCount();
-    
-    const receiptsChannel = supabase
-      .channel("receipts-updates")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "receipts",
-        },
-        fetchReceiptCount,
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(receiptsChannel);
-    };
-  }, []);
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
 
   const tabOptions = [
     {
@@ -518,10 +487,23 @@ const TimeEntriesPage = () => {
     setSearchParams(next, { replace: true });
   };
 
-  /** Both mobile views read the same rows through different caches — refresh both. */
+  /**
+   * Both mobile views read the same rows through different caches — refresh
+   * both, and the Receipts tab with them (a pull on that tab must reload it).
+   * Quiet: no loader, the rows on screen stay.
+   */
   const refreshEverything = async () => {
-    await Promise.all([refreshTimeEntries(), invalidateFieldTimeQueries(queryClient)]);
+    await Promise.all([
+      refreshTimeEntries(),
+      invalidateFieldTimeQueries(queryClient),
+      queryClient.invalidateQueries({ queryKey: receiptQueryKeys.all }),
+    ]);
   };
+
+  // Back to the app or the window after a minute or more: reload quietly.
+  useRefreshOnReturn(() => {
+    void refreshEverything();
+  });
 
   const handleResetFilters = () => {
     setFilters({
@@ -641,7 +623,7 @@ const TimeEntriesPage = () => {
           </div>
         </div>
 
-        <TabsContent value="entries" className="space-y-4 min-h-[600px]">
+        <TabsContent value="entries" {...keepTab("entries", "space-y-4 min-h-[600px]")}>
           {isMobile && (
             <div className="flex gap-2" role="tablist" aria-label="Time entries view">
               {(["team", "all"] as const).map((v) => (
@@ -745,7 +727,11 @@ const TimeEntriesPage = () => {
           )}
           
           {isMobile && canCreateTimeEntry && (
-            <Button
+            <>
+              {/* In-flow room for the floating button, so at the end of the list it
+                  does not sit on top of the last row. */}
+              <div className="h-20" aria-hidden="true" />
+              <Button
               variant="default"
               onClick={() => setCreateDialogOpen(true)}
               size="icon"
@@ -753,10 +739,11 @@ const TimeEntriesPage = () => {
             >
               <Plus className="h-6 w-6 !text-white" />
             </Button>
+            </>
           )}
         </TabsContent>
 
-        <TabsContent value="receipts" className="space-y-4 min-h-[600px]">
+        <TabsContent value="receipts" {...keepTab("receipts", "space-y-4 min-h-[600px]")}>
           <ReceiptSearchFilters
             filters={receiptFilters}
             onFiltersChange={(newFilters) => {
@@ -790,7 +777,11 @@ const TimeEntriesPage = () => {
           </ErrorBoundary>
           
           {isMobile && (
-            <Button
+            <>
+              {/* In-flow room for the floating button, so at the end of the list it
+                  does not sit on top of the last row. */}
+              <div className="h-20" aria-hidden="true" />
+              <Button
               variant="default"
               onClick={() => setAddReceiptModalOpen(true)}
               size="icon"
@@ -798,6 +789,7 @@ const TimeEntriesPage = () => {
             >
               <Plus className="h-6 w-6 !text-white" />
             </Button>
+            </>
           )}
         </TabsContent>
       </Tabs>
@@ -826,9 +818,10 @@ const TimeEntriesPage = () => {
           open={!!rejectDialogEntry}
           onOpenChange={(open) => !open && setRejectDialogEntry(null)}
           entryCount={1}
-          onConfirm={(reason) => {
-            actions.handleReject([rejectDialogEntry.id], reason);
-            setRejectDialogEntry(null);
+          onConfirm={async (reason) => {
+            const ok = await actions.handleReject([rejectDialogEntry.id], reason);
+            if (ok) setRejectDialogEntry(null);
+            return ok;
           }}
         />
       )}
@@ -838,9 +831,7 @@ const TimeEntriesPage = () => {
         open={rejectDialogOpen}
         onOpenChange={setRejectDialogOpen}
         entryCount={selection.selectedIds.length}
-        onConfirm={(reason) => {
-          handleReject(reason);
-        }}
+        onConfirm={(reason) => handleReject(reason)}
       />
 
       {/* Bulk Delete Dialog */}
@@ -872,8 +863,8 @@ const TimeEntriesPage = () => {
         onClose={() => setAddReceiptModalOpen(false)}
         onSuccess={() => {
           setAddReceiptModalOpen(false);
+          // Invalidates every receipts query, the tab badge included.
           receiptsManagementRef.current?.refresh();
-          fetchReceiptCount();
         }}
       />
       

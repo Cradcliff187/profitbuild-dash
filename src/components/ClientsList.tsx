@@ -1,3 +1,4 @@
+import { useBusyAction } from "@/hooks/useBusyAction";
 import { useState, useEffect, useImperativeHandle, forwardRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -130,7 +131,8 @@ export const ClientsList = forwardRef<ClientsListRef, ClientsListProps>(({ showF
     setShowForm(true);
   };
 
-  const handleDeleteClient = async (clientId: string) => {
+  const [handleDeleteClient] = useBusyAction(async (clientId: string) => deleteClientOnce(clientId));
+  const deleteClientOnce = async (clientId: string) => {
     try {
       const { error } = await supabase
         .from('clients')

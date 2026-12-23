@@ -1,24 +1,20 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { TimeEntryListItem, TimeEntryFilters, TimeEntryStatistics } from '@/types/timeEntry';
+import { TimeEntryListItem, TimeEntryFilters } from '@/types/timeEntry';
 import { toast } from 'sonner';
-import { parseDateOnly } from '@/utils/dateUtils';
 import { EXCLUDE_ACTIVE_TIMERS_OR } from '@/utils/timeEntries';
 
 export const useTimeEntries = (filters: TimeEntryFilters, pageSize: number = 25, currentPage: number = 1) => {
   const [entries, setEntries] = useState<TimeEntryListItem[]>([]);
-  const [statistics, setStatistics] = useState<TimeEntryStatistics>({
-    pendingCount: 0,
-    approvedThisWeekHours: 0,
-    rejectedCount: 0,
-    totalThisMonthHours: 0,
-  });
   const [loading, setLoading] = useState(true);
   const [totalCount, setTotalCount] = useState(0);
 
-  const fetchEntries = async () => {
+  // `silent` = a reload of what is already on screen (after approve / reject /
+  // delete). It must not swap the table for "Loading..." and lose its scroll.
+  // A filter or page change is a different set of rows and still shows it.
+  const fetchEntries = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       
       let query = supabase
         .from('expenses')
@@ -136,71 +132,14 @@ export const useTimeEntries = (filters: TimeEntryFilters, pageSize: number = 25,
 
       setEntries(formattedEntries);
       setTotalCount(count || 0);
-      
-      // Fetch statistics
-      await fetchStatistics();
-      
+      // A second, unpaged download of every matching entry used to run here to
+      // build "statistics" that no screen showed. It ran after every list
+      // load, including each approve and reject.
     } catch (error: any) {
       console.error('Error fetching time entries:', error);
       toast.error('Failed to load time entries');
     } finally {
       setLoading(false);
-    }
-  };
-
-  const fetchStatistics = async () => {
-    try {
-      const now = new Date();
-      const weekStart = new Date(now);
-      weekStart.setDate(now.getDate() - now.getDay());
-      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-
-      let statsQuery = supabase
-        .from('expenses')
-        .select('approval_status, start_time, end_time, description, expense_date, lunch_taken, lunch_duration_minutes, hours')
-        // Match the main query's scope (see fetchEntries): time/labor entries,
-        // excluding in-progress active timers.
-        .eq('is_time_entry', true)
-        .or(EXCLUDE_ACTIVE_TIMERS_OR);
-
-      // Apply the same filters as the main query (except status filter)
-      if (filters.dateFrom) {
-        statsQuery = statsQuery.gte('expense_date', filters.dateFrom);
-      }
-      if (filters.dateTo) {
-        statsQuery = statsQuery.lte('expense_date', filters.dateTo);
-      }
-      if (filters.workerIds.length > 0) {
-        statsQuery = statsQuery.in('payee_id', filters.workerIds);
-      }
-      if (filters.projectIds.length > 0) {
-        statsQuery = statsQuery.in('project_id', filters.projectIds);
-      }
-
-      const { data: allEntries } = await statsQuery;
-
-      if (allEntries) {
-        const pendingCount = allEntries.filter(e => !e.approval_status || e.approval_status === 'pending').length;
-        const rejectedCount = allEntries.filter(e => e.approval_status === 'rejected').length;
-        
-        const approvedThisWeek = allEntries.filter(e => 
-          e.approval_status === 'approved' && 
-          parseDateOnly(e.expense_date) >= weekStart
-        );
-        const approvedThisWeekHours = approvedThisWeek.reduce((sum, e) => sum + (e.hours ?? 0), 0);
-
-        const thisMonth = allEntries.filter(e => parseDateOnly(e.expense_date) >= monthStart);
-        const totalThisMonthHours = thisMonth.reduce((sum, e) => sum + (e.hours ?? 0), 0);
-
-        setStatistics({
-          pendingCount,
-          approvedThisWeekHours,
-          rejectedCount,
-          totalThisMonthHours,
-        });
-      }
-    } catch (error) {
-      console.error('Error fetching statistics:', error);
     }
   };
 
@@ -210,9 +149,8 @@ export const useTimeEntries = (filters: TimeEntryFilters, pageSize: number = 25,
 
   return {
     entries,
-    statistics,
     loading,
     totalCount,
-    refetch: fetchEntries,
+    refetch: () => fetchEntries(true),
   };
 };

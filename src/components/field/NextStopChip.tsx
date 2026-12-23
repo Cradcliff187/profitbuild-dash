@@ -1,8 +1,8 @@
 /**
  * Persistent "Next stop" chip for the field-worker shell.
  *
- * Self-contained styling (sticky top bar); the orchestrator decides where it
- * mounts. Consumes the shared `useMyDayAssignments` hook — no realtime, no
+ * Self-contained styling (a top bar that stays in view; see `barPinned`
+ * below); the orchestrator decides where it mounts. Consumes the shared `useMyDayAssignments` hook — no realtime, no
  * auth round-trips, plain TanStack Query underneath (auth-loop danger zone
  * rules, Gotchas #53–56/#63).
  *
@@ -32,23 +32,33 @@ export function NextStopChip({ className }: { className?: string }) {
   const { today, currentStop, isLoading } = useMyDayAssignments();
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  const barShell = cn(
-    "sticky top-0 z-30 w-full",
-    "bg-background/95 backdrop-blur-sm border-b",
-    // Mount-site override slot. NOTE: sticky offsets resolve against the
-    // scroll container's padding-inset content edge — if the mount's scroll
-    // container already pads for a fixed header (AppLayout main pt-[67px]),
-    // top-0 is correct and an extra top offset double-counts (§5.4 bug).
+  // Where the bar sits.
+  // - Tablets and up: `sticky top-0`, as before.
+  // - Phones (below `md`, where AppLayout shows its fixed 67px header): the
+  //   WINDOW scrolls there, not <main>, so `sticky` never engaged and the bar
+  //   scrolled away with the page. With a stop to show, the bar is `fixed`
+  //   under the header and `placeholder` keeps its room in the page, so
+  //   nothing jumps and nothing is covered at the top.
+  // Only a real stop is pinned: "No assignment today" stays in the page and
+  // scrolls away, so an empty bar never takes screen room for good.
+  const barLook = "z-30 w-full bg-background/95 backdrop-blur-sm border-b";
+  const barInPage = cn(barLook, "sticky top-0", className);
+  const barPinned = cn(
+    barLook,
+    "md:sticky md:top-0 max-md:fixed max-md:inset-x-0 max-md:top-[67px]",
     className
   );
+  // The pinned bar's height: 44px row + 16px padding + 1px border. Every state
+  // below is built to that height so the page does not shift between them.
+  const placeholder = "max-md:h-[61px]";
   // Inner row is width-capped so the chip reads comfortably on iPad
   // (768–1024px) — Tailwind breakpoints only, never useIsMobile() for layout.
   const barRow = "mx-auto w-full max-w-2xl px-3 py-2";
 
   if (isLoading) {
     return (
-      <div className={barShell}>
-        <div className={barRow}>
+      <div className={barInPage}>
+        <div className={cn(barRow, "flex min-h-[60px] items-center")}>
           <Skeleton className="h-9 w-full rounded-lg" />
         </div>
       </div>
@@ -57,8 +67,8 @@ export function NextStopChip({ className }: { className?: string }) {
 
   if (!currentStop) {
     return (
-      <div className={barShell}>
-        <div className={cn(barRow, "flex items-center gap-2 min-h-[44px]")}>
+      <div className={barInPage}>
+        <div className={cn(barRow, "flex items-center gap-2 min-h-[60px]")}>
           <MapPin className="h-4 w-4 text-muted-foreground/40 shrink-0" />
           <span className="text-sm text-muted-foreground/60">
             No assignment today
@@ -75,7 +85,8 @@ export function NextStopChip({ className }: { className?: string }) {
 
   return (
     <>
-      <div className={barShell}>
+      <div className={placeholder}>
+      <div className={barPinned} data-next-stop-chip="">
         <div className={barRow}>
           <button
             type="button"
@@ -101,12 +112,13 @@ export function NextStopChip({ className }: { className?: string }) {
           </button>
         </div>
       </div>
+      </div>
 
       {/* Today's stops, in dispatch order */}
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent
           side="bottom"
-          className="max-h-[80dvh] overflow-y-auto rounded-t-2xl sm:max-w-lg sm:mx-auto sm:inset-x-0 pb-[env(safe-area-inset-bottom)]"
+          className="max-h-[80dvh] overflow-y-auto touch-pan-y rounded-t-2xl sm:max-w-lg sm:mx-auto sm:inset-x-0 pb-[env(safe-area-inset-bottom)]"
         >
           <SheetHeader className="text-left">
             <SheetTitle>Today's stops</SheetTitle>

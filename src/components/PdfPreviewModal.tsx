@@ -1,3 +1,4 @@
+import { useBusyAction } from "@/hooks/useBusyAction";
 import { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -6,6 +7,7 @@ import { BrandedLoader } from '@/components/ui/branded-loader';
 import { toast } from 'sonner';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
+import { prefersNativePdfViewer } from '@/utils/nativePdfViewer';
 
 interface PdfPreviewModalProps {
   open: boolean;
@@ -27,6 +29,12 @@ export function PdfPreviewModal({
   const [iframeLoaded, setIframeLoaded] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<boolean>(false);
   const isDev = import.meta.env.DEV;
+  // Phones and tablets cannot show a PDF in a frame (an iPhone draws page 1
+  // only, Android draws nothing), so there the PDF opens in the device's own
+  // viewer. Asked once per open; a generated PDF held in memory (no link) keeps
+  // the frame, because another app cannot open it.
+  const [nativeViewer] = useState(() => prefersNativePdfViewer());
+  const openInDeviceViewer = nativeViewer && !!pdfUrl;
 
   useEffect(() => {
     // Prefer direct URL over blob (more reliable, avoids browser security restrictions)
@@ -59,7 +67,8 @@ export function PdfPreviewModal({
     };
   }, [pdfBlob, pdfUrl]);
 
-  const handleDownload = async () => {
+  const [handleDownload] = useBusyAction(async () => downloadOnce());
+  const downloadOnce = async () => {
     if (!objectUrl) return;
     
     try {
@@ -102,7 +111,7 @@ export function PdfPreviewModal({
         className={cn(
           "flex flex-col p-0",
           isMobile 
-            ? "!fixed !inset-0 !left-0 !top-0 !right-0 !bottom-0 !translate-x-0 !translate-y-0 !h-screen !w-screen !max-w-none !rounded-none !m-0" 
+            ? "!fixed !inset-0 !left-0 !top-0 !right-0 !bottom-0 !translate-x-0 !translate-y-0 !h-[100dvh] !w-screen !max-w-none !rounded-none !m-0" 
             : "max-w-4xl h-[90vh]"
         )}
       >
@@ -119,7 +128,7 @@ export function PdfPreviewModal({
           <DialogDescription className="sr-only">
             PDF document preview
           </DialogDescription>
-          <div className="flex items-center gap-2 pt-2"> 
+          <div className={cn("flex items-center gap-2 pt-2", openInDeviceViewer && "hidden")}> 
             <Button 
               variant="outline" 
               size="sm" 
@@ -142,7 +151,33 @@ export function PdfPreviewModal({
         </DialogHeader>
         
         <div className="flex-1 overflow-hidden bg-muted/20 flex flex-col relative"> 
-          {objectUrl ? ( 
+          {objectUrl && openInDeviceViewer ? (
+            <div className="flex h-full flex-col items-center justify-center gap-5 p-6 text-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10">
+                <FileText className="h-8 w-8 text-primary" />
+              </div>
+              <div className="space-y-1">
+                <p className="break-words text-base font-semibold">{fileName}</p>
+                <p className="text-sm text-muted-foreground">
+                  Opens in your device's PDF viewer, where you can scroll and zoom.
+                </p>
+              </div>
+              <div className="flex w-full max-w-xs flex-col gap-2">
+                {/* A real link, not window.open: the most dependable way to
+                    reach the device viewer from the home-screen app. */}
+                <Button asChild size="lg" className="min-h-[48px] w-full">
+                  <a href={objectUrl} target="_blank" rel="noopener noreferrer" data-open-pdf="">
+                    <ExternalLink className="mr-2 h-4 w-4" />
+                    Open PDF
+                  </a>
+                </Button>
+                <Button variant="outline" className="min-h-[48px] w-full" onClick={handleDownload}>
+                  <Download className="mr-2 h-4 w-4" />
+                  Download
+                </Button>
+              </div>
+            </div>
+          ) : objectUrl ? ( 
             <>
               <div className="w-full h-full relative bg-white">
                 <iframe 

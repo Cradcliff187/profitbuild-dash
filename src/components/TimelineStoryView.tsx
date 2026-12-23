@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { format, isToday, isYesterday, isSameYear } from 'date-fns';
 import { MapPin, Video as VideoIcon, Play, MessageSquare, Smartphone } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -40,6 +41,7 @@ function useMediaGroupedByDay(media: ProjectMedia[]) {
 }
 
 export function TimelineStoryView({ media, onMediaClick }: TimelineStoryViewProps) {
+  const isMobile = useIsMobile();
   const groups = useMediaGroupedByDay(media);
 
   if (media.length === 0) {
@@ -50,8 +52,7 @@ export function TimelineStoryView({ media, onMediaClick }: TimelineStoryViewProp
     );
   }
 
-  return (
-    <ScrollArea className="h-[calc(100vh-16rem)]">
+  const timeline = (
       <div className="relative pb-8">
         {groups.map(({ date, items }, groupIdx) => (
           <section key={date.toISOString()} className={cn(groupIdx > 0 && 'mt-10')}>
@@ -78,8 +79,13 @@ export function TimelineStoryView({ media, onMediaClick }: TimelineStoryViewProp
           </section>
         ))}
       </div>
-    </ScrollArea>
   );
+
+  // On a phone the page itself scrolls, so the timeline flows in it. A
+  // fixed-height scroll box here meant two scrolls fighting for one finger.
+  // Desktop keeps the box (and with it the sticky day headers).
+  if (isMobile) return timeline;
+  return <ScrollArea className="h-[calc(100vh-16rem)]">{timeline}</ScrollArea>;
 }
 
 interface TimelineEntryProps {

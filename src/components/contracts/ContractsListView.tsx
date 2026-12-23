@@ -52,7 +52,8 @@ export function ContractsListView({ projectId, projectNumber }: ContractsListVie
 
   const fetchContracts = useCallback(async () => {
     if (!projectId) return;
-    setLoading(true);
+    // Reload after a delete keeps the list on screen; the flag starts true so
+    // the first load still shows the loader (Gotcha #84).
     try {
       const { data, error } = await supabase
         .from('contracts')

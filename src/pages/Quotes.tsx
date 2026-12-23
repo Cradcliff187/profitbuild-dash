@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useSearchParams, useNavigate, useParams, useLocation } from "react-router-dom";
+import { useHistoryState } from "@/hooks/useHistoryState";
 import { FileText, Plus, BarChart3, Download } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { MobilePageWrapper } from "@/components/ui/mobile-page-wrapper";
@@ -22,10 +23,12 @@ import {
 } from "@/utils/quoteFinancials";
 import { Estimate } from "@/types/estimate";
 import { supabase } from "@/integrations/supabase/client";
+import { createQuote, updateQuote } from "@/utils/quoteSave";
 import type { Contract } from "@/types/contract";
 import { toast } from "sonner";
 import { AppBreadcrumbs } from "@/components/layout/AppBreadcrumbs";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useRefreshOnReturn } from "@/hooks/useRefreshOnReturn";
 import { BrandedLoader } from "@/components/ui/branded-loader";
 
 type QuoteView = 'list' | 'create' | 'edit' | 'view' | 'compare';
@@ -63,7 +66,8 @@ const Quotes = () => {
   const [quoteContracts, setQuoteContracts] = useState<Contract[]>([]);
   const [preSelectedEstimateId, setPreSelectedEstimateId] = useState<string | undefined>();
   const [returnUrl, setReturnUrl] = useState<string | null>(null);
-  const [searchFilters, setSearchFilters] = useState<QuoteSearchFilters>({
+  // Remembered per history entry, so Back to the list keeps the search and filters.
+  const [searchFilters, setSearchFilters] = useHistoryState<QuoteSearchFilters>('quotes.filters', {
     searchText: '',
     status: [],
     payeeName: [],
@@ -176,37 +180,15 @@ const Quotes = () => {
     }
   }, [searchParams]);
 
-  // Real-time updates for quotes
-  useEffect(() => {
-    const channel = supabase
-      .channel('quotes-changes')
-      .on(
-        'postgres_changes',
-        {
-          event: '*', // Listen to INSERT, UPDATE, DELETE
-          schema: 'public',
-          table: 'quotes'
-        },
-        (payload) => {
-          console.log('Quote change detected:', payload);
-          const newRecord = payload.new as { id?: string } | null | undefined;
-          const oldRecord = payload.old as { id?: string } | null | undefined;
-          const updatedQuoteId = newRecord?.id ?? oldRecord?.id;
-          const isViewingThisQuote = updatedQuoteId && updatedQuoteId === currentViewedQuoteIdRef.current;
-          // Silent refresh when we're viewing/editing the quote that changed (e.g. attachment upload) so the page doesn't reset to loader
-          if (payload.eventType === 'UPDATE' && isViewingThisQuote) {
-            fetchData({ silent: true });
-          } else {
-            fetchData();
-          }
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, []);
+  // No live (realtime) listener on the quotes table: it reloaded every quote
+  // and every estimate whenever anyone in the company changed any quote
+  // (Gotcha #94b). The list reloads after your own save, delete or status
+  // change, on pull-to-refresh, and quietly when you come back to the app or
+  // the window. Never while a form is open: a background reload must not touch
+  // a quote that is being typed.
+  useRefreshOnReturn(() => fetchData({ silent: true }), {
+    enabled: view === 'list' || view === 'view',
+  });
 
   // Real-time updates for contracts on the selected quote
   useEffect(() => {
@@ -364,31 +346,37 @@ const Quotes = () => {
   const fetchData = async (options?: { silent?: boolean }) => {
     const silent = options?.silent === true;
     try {
-      if (!silent) setLoading(true);
+      // Reloads (after a save, a status change, a return to the app) keep what is on
+      // screen. The flag starts true, so the loader still shows on first load —
+      // setting it back to true here swapped the whole page for the loader and
+      // threw away scroll position, open forms and list state (Gotcha #84).
 
-      // Fetch quotes with related data
-      const { data: quotesData, error: quotesError } = await supabase
-        .from('quotes')
-        .select(`
+      // Quotes and estimates do not depend on each other: ask for both at once
+      // instead of waiting for the first before starting the second.
+      const [quotesResult, estimatesResult] = await Promise.all([
+        supabase
+          .from('quotes')
+          .select(`
           *,
           payees(payee_name),
           projects(project_number, project_name, client_name),
           quote_line_items(*)
-        `);
-      
+        `),
+        supabase
+          .from('estimates')
+          .select(`
+          *,
+          projects(project_number, project_name, client_name),
+          estimate_line_items(*)
+        `),
+      ]);
+      const { data: quotesData, error: quotesError } = quotesResult;
+      const { data: estimatesData, error: estimatesError } = estimatesResult;
+
       if (quotesError) {
         console.error('Error fetching quotes:', quotesError);
         throw new Error(`Failed to fetch quotes: ${quotesError.message}`);
       }
-
-      // Fetch estimates with related data
-      const { data: estimatesData, error: estimatesError } = await supabase
-        .from('estimates')
-        .select(`
-          *,
-          projects(project_number, project_name, client_name),
-          estimate_line_items(*)
-        `);
 
       if (estimatesError) {
         console.error('Error fetching estimates:', estimatesError);
@@ -589,7 +577,8 @@ const Quotes = () => {
       }
     } catch (error) {
       console.error('Error loading data:', error);
-      toast.error("Failed to load quotes and estimates.");
+      // A quiet reload that fails says nothing: the rows on screen stay.
+      if (!silent) toast.error("Failed to load quotes and estimates.");
     } finally {
       if (!silent) setLoading(false);
     }
@@ -597,144 +586,11 @@ const Quotes = () => {
 
   const handleSaveQuote = async (quote: Quote) => {
     try {
+      // One shared save for the Quotes page and the project pages (utils/quoteSave).
       if (selectedQuote) {
-        // Update existing quote
-        // Extract sequence number from quote_number (e.g., "225-012-QTE-01-02" → 2)
-        const sequenceNumber = parseInt(quote.quoteNumber.split('-').pop() || '1', 10);
-        
-        const { error } = await supabase
-          .from('quotes')
-          .update({
-            project_id: quote.project_id,
-            estimate_id: quote.estimate_id,
-            payee_id: quote.payee_id,
-            quote_number: quote.quoteNumber,
-            sequence_number: sequenceNumber,
-            date_received: quote.dateReceived.toISOString().split('T')[0],
-            status: quote.status,
-            accepted_date: quote.accepted_date ? quote.accepted_date.toISOString() : null,
-            valid_until: quote.valid_until ? quote.valid_until.toISOString().split('T')[0] : null,
-            rejection_reason: quote.rejection_reason,
-            estimate_line_item_id: quote.estimate_line_item_id,
-            includes_materials: quote.includes_materials,
-            includes_labor: quote.includes_labor,
-            total_amount: quote.total,
-            notes: quote.notes,
-            attachment_url: quote.attachment_url,
-            discount_type: quote.discount_type ?? null,
-            discount_value: quote.discount_value ?? 0,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', quote.id);
-
-        if (error) throw error;
-        
-        // Update line items - delete existing and insert new ones
-        await supabase.from('quote_line_items').delete().eq('quote_id', quote.id);
-        
-        if (quote.lineItems.length > 0) {
-          const { error: lineItemsError } = await supabase
-            .from('quote_line_items')
-            .insert(quote.lineItems.map(item => ({
-              quote_id: quote.id,
-              estimate_line_item_id: item.estimateLineItemId,
-              change_order_line_item_id: item.changeOrderLineItemId || null,
-              category: item.category,
-              description: item.description,
-              quantity: item.quantity,
-              rate: item.pricePerUnit,
-              cost_per_unit: item.costPerUnit || 0,
-              markup_percent: item.markupPercent,
-              markup_amount: item.markupAmount,
-              sort_order: 0
-            })));
-
-          if (lineItemsError) throw lineItemsError;
-        }
+        await updateQuote(quote);
       } else {
-        // Create new quote with retry logic for duplicate quote numbers
-        let quoteData;
-        let quoteError;
-        let retryAttempt = 0;
-        const maxRetries = 1;
-        
-        while (retryAttempt <= maxRetries) {
-          // Extract sequence number from quote_number (e.g., "225-012-QTE-01-02" → 2)
-          const sequenceNumber = parseInt(quote.quoteNumber.split('-').pop() || '1', 10);
-          
-          const insertResult = await supabase
-            .from('quotes')
-            .insert({
-              project_id: quote.project_id,
-              estimate_id: quote.estimate_id,
-              payee_id: quote.payee_id,
-              quote_number: quote.quoteNumber,
-              sequence_number: sequenceNumber,
-              date_received: quote.dateReceived.toISOString().split('T')[0],
-              status: quote.status,
-              accepted_date: quote.accepted_date ? quote.accepted_date.toISOString() : null,
-              valid_until: quote.valid_until ? quote.valid_until.toISOString().split('T')[0] : null,
-              rejection_reason: quote.rejection_reason,
-              estimate_line_item_id: quote.estimate_line_item_id,
-              includes_materials: quote.includes_materials,
-              includes_labor: quote.includes_labor,
-              total_amount: quote.total,
-              notes: quote.notes,
-              attachment_url: quote.attachment_url,
-              discount_type: quote.discount_type ?? null,
-              discount_value: quote.discount_value ?? 0
-            })
-            .select()
-            .single();
-          
-          quoteData = insertResult.data;
-          quoteError = insertResult.error;
-          
-          // Check if it's a duplicate key error (PostgreSQL code 23505)
-          if (quoteError && quoteError.code === '23505' && retryAttempt < maxRetries) {
-            // Regenerate quote number and retry
-            const { data: newQuoteNumber, error: rpcError } = await supabase
-              .rpc('generate_quote_number', {
-                project_number_param: quote.project_number || '',
-                project_id_param: quote.project_id,
-                estimate_id_param: quote.estimate_id
-              });
-            
-            if (rpcError || !newQuoteNumber) {
-              toast.error("Failed to generate new quote number");
-              throw quoteError;
-            }
-            
-            quote.quoteNumber = newQuoteNumber;
-            retryAttempt++;
-            continue;
-          }
-          
-          break;
-        }
-
-        if (quoteError) throw quoteError;
-
-        // Insert line items
-        if (quote.lineItems.length > 0) {
-          const { error: lineItemsError } = await supabase
-            .from('quote_line_items')
-            .insert(quote.lineItems.map(item => ({
-              quote_id: quoteData.id,
-              estimate_line_item_id: item.estimateLineItemId,
-              change_order_line_item_id: item.changeOrderLineItemId || null,
-              category: item.category,
-              description: item.description,
-              quantity: item.quantity,
-              rate: item.pricePerUnit,
-              cost_per_unit: item.costPerUnit || 0,
-              markup_percent: item.markupPercent,
-              markup_amount: item.markupAmount,
-              sort_order: 0
-            })));
-
-          if (lineItemsError) throw lineItemsError;
-        }
+        await createQuote(quote);
       }
 
       await fetchData(); // Refresh the data
@@ -993,7 +849,11 @@ const Quotes = () => {
 
       {/* Mobile FAB */}
       {isMobile && view === 'list' && (
-        <Button
+        <>
+          {/* In-flow room for the floating button, so at the end of the list it
+              does not sit on top of the last row. */}
+          <div className="h-20" aria-hidden="true" />
+          <Button
           variant="default"
           onClick={() => navigate('/quotes/new')}
           size="icon"
@@ -1001,6 +861,7 @@ const Quotes = () => {
         >
           <Plus className="h-6 w-6" />
         </Button>
+        </>
       )}
     </MobilePageWrapper>
   );

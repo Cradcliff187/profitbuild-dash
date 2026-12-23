@@ -83,7 +83,7 @@ The repo enforces squash-merge only (no merge commits, no rebase). One PR = one 
 
 Why we know this is manual: verified May 4 2026 — four merged PRs sat on `main` for 6 hours while production stayed on the previous build. Lovable's account-level setting does not appear to expose an auto-deploy toggle.
 
-To make the "merged but not published" state visible, the in-app **Settings → App Updates** card now shows a deploy-status indicator:
+To make the "merged but not published" state visible, the in-app **Settings → App Updates** card shows admins a deploy-status indicator:
 
 - **Green checkmark + "In sync"**: deployed `buildTime` is within 5 minutes of (or after) the latest commit on `main`. Nothing to do.
 - **Amber warning + "Publish pending"**: `main` has a commit newer than 5 minutes after the deployed `buildTime`. Open Lovable and click Publish.
@@ -92,7 +92,7 @@ The 5-minute buffer absorbs the natural Lovable build window without false-posit
 
 ### 10. Manual smoke on rcgwork.com
 
-Hit the actual deployed flow. For PWA users, check that `Settings → App Updates → Check for Updates` reflects the new version (per [CLAUDE.md](../CLAUDE.md) Gotcha #46).
+Hit the actual deployed flow. For PWA users, `Settings → App Updates → Check for updates` should say **A new version is ready** with an **Update now** button, and after the tap, **You're on the latest version** (per [CLAUDE.md](../CLAUDE.md) Gotchas #46 and #99). An app that is opened, or reopened after a couple of minutes, switches by itself.
 
 **Verification ritual after a P0 publish — run these in order, don't skip any:**
 

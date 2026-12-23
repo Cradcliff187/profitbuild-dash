@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from "react";
-import { useSearchParams } from "react-router-dom";
+import React, { useState, useEffect, useRef } from "react";
+import { useHistoryState } from "@/hooks/useHistoryState";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { EstimatesCardView } from "@/components/EstimatesCardView";
 import { EstimatesTableView } from "@/components/EstimatesTableView";
 import { EstimateForm } from "@/components/EstimateForm";
@@ -27,14 +28,29 @@ const EstimatesPage = () => {
   const isMobile = useIsMobile();
   const [estimates, setEstimates] = useState<Estimate[]>([]);
   const [filteredEstimates, setFilteredEstimates] = useState<Estimate[]>([]);
-  const [viewMode, setViewMode] = useState<ViewMode>("list");
-  const [selectedEstimate, setSelectedEstimate] = useState<Estimate | undefined>();
+  // The view comes from the address (this page is mounted on four routes —
+  // see App.tsx): /estimates is the list, /estimates/new the blank form,
+  // /estimates/:id View and /estimates/:id/edit Edit. Opening an estimate is
+  // therefore a real page change, so the phone's Back gesture returns to the
+  // list (it used to leave Estimates) and the router keeps the list's place.
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { estimateId } = useParams<{ estimateId?: string }>();
+  const viewMode: ViewMode = estimateId
+    ? location.pathname.endsWith("/edit")
+      ? "edit"
+      : "view"
+    : location.pathname === "/estimates/new"
+      ? "create"
+      : "list";
   const [searchParams, setSearchParams] = useSearchParams();
   const [clients, setClients] = useState<Array<{ id: string; client_name: string }>>([]);
   const [projects, setProjects] = useState<Array<{ id: string; project_name: string; project_number: string }>>([]);
   const [showExportModal, setShowExportModal] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [searchFilters, setSearchFilters] = useState<SearchFilters>({
+  // Remembered per history entry so coming Back to this list (from a project's
+  // estimate page, say) brings the search and filters back with it.
+  const [searchFilters, setSearchFilters, filtersRestored] = useHistoryState<SearchFilters>("estimates.filters", {
     searchText: "",
     status: [],
     projectType: "",
@@ -51,7 +67,24 @@ const EstimatesPage = () => {
   );
   const [analyticsTimeframe, setAnalyticsTimeframe] = useState<'30' | '90' | '365' | 'all'>('all');
 
+  // The estimate the address names. Held as a snapshot per id — the same
+  // object for as long as the form is open — because the list is reloaded in
+  // the background (after a save, on return to the app) and a fresh object
+  // must not re-seed a form someone is typing in (Gotcha #87).
+  const openEstimateRef = useRef<Estimate | undefined>();
+  if (!estimateId) openEstimateRef.current = undefined;
+  else if (openEstimateRef.current?.id !== estimateId) {
+    openEstimateRef.current = estimates.find((e) => e.id === estimateId);
+  }
+  const selectedEstimate = openEstimateRef.current;
+
   // Get preselected project ID from URL params
+
+  // When the list was last loaded, and the latest load function, for the
+  // "came back to the app" reload below.
+  const lastLoadedAtRef = useRef(0);
+  const loadEstimatesRef = useRef<(opts?: { quiet?: boolean }) => Promise<void>>(async () => {});
+
   const preselectedProjectId = searchParams.get("projectId");
   const createParam = searchParams.get("create");
   const preselectedProjectType = createParam === "work_order" ? "work_order" : undefined;
@@ -60,11 +93,25 @@ const EstimatesPage = () => {
     loadEstimates();
     loadClients();
     loadProjects();
-
-    if ((preselectedProjectId || createParam === "work_order") && viewMode === "list") {
-      setViewMode("create");
-    }
   }, [preselectedProjectId, createParam]);
+
+  // Older links open the blank form with a query on the list address
+  // (/estimates?create=work_order, /estimates?projectId=…). Move them onto
+  // the New address, query kept, without adding a history entry.
+  useEffect(() => {
+    if (viewMode === "list" && (preselectedProjectId || createParam === "work_order")) {
+      navigate({ pathname: "/estimates/new", search: location.search }, { replace: true });
+    }
+  }, [viewMode, preselectedProjectId, createParam]);
+
+  // An address for an estimate that is not in the list (deleted, or a bad
+  // link): say so and show the list.
+  useEffect(() => {
+    if (!loading && estimateId && !estimates.some((e) => e.id === estimateId)) {
+      toast.error("Estimate not found.");
+      navigate("/estimates", { replace: true });
+    }
+  }, [loading, estimateId, estimates]);
 
   useEffect(() => {
     const tabParam = searchParams.get("tab");
@@ -74,6 +121,8 @@ const EstimatesPage = () => {
   }, [searchParams]);
 
   useEffect(() => {
+    // Back to this page: the remembered filters win over the ?status= default.
+    if (filtersRestored) return;
     const statusParam = searchParams.get("status");
     if (
       statusParam &&
@@ -138,26 +187,19 @@ const EstimatesPage = () => {
     }
   };
 
+  // No live (realtime) listener here: it reloaded every estimate, every line
+  // item and every quote whenever anyone in the company touched any estimate,
+  // and a realtime channel on a landing page is what Gotchas #53/#55 warn
+  // about. The list is reloaded on pull-to-refresh, after a save or delete,
+  // and quietly when the app comes back to the front (at most once a minute).
   useEffect(() => {
-    const channel = supabase
-      .channel("estimates-realtime-updates")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "estimates",
-        },
-        (payload) => {
-          console.log("Estimate changed:", payload);
-          loadEstimates();
-        },
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastLoadedAtRef.current < 60_000) return;
+      loadEstimatesRef.current({ quiet: true });
     };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
   const applyFilters = () => {
@@ -251,63 +293,57 @@ const EstimatesPage = () => {
     });
   };
 
-  const loadEstimates = async () => {
+  const loadEstimates = async ({ quiet = false }: { quiet?: boolean } = {}) => {
+    lastLoadedAtRef.current = Date.now();
     try {
-      setLoading(true);
-
-      const { data: estimatesData, error: estimatesError } = await supabase
-        .from("estimates")
-        .select(
-          `
+      // `loading` starts true and is only cleared below — it is never set back
+      // to true. A reload (pull-to-refresh, after a save/delete, coming back to
+      // the app) therefore swaps the rows in place instead of replacing the
+      // whole page with the loader and throwing away search, filters and tab.
+      // Two requests side by side (was three, one after another). The line
+      // items ride along inside each estimate: asked for separately with every
+      // estimate id in the address, the answer stopped at 1,000 rows (Gotcha
+      // #23), so on a long list the newest estimates showed no lines.
+      const [estimatesResult, quotesResult] = await Promise.all([
+        supabase
+          .from("estimates")
+          .select(
+            `
           *,
           projects!inner (
             project_number,
             project_name,
             client_name
-          )
+          ),
+          estimate_line_items (*)
         `,
-        )
-        .or(getProjectCategoryOrFilter(), { foreignTable: "projects" })
-        .order("created_at", { ascending: false });
+          )
+          .or(getProjectCategoryOrFilter(), { foreignTable: "projects" })
+          .order("created_at", { ascending: false })
+          .order("sort_order", { foreignTable: "estimate_line_items", ascending: true }),
+        supabase.from("quotes").select("id, estimate_id, total_amount, status"),
+      ]);
 
+      const { data: estimatesData, error: estimatesError } = estimatesResult;
       if (estimatesError) throw estimatesError;
-
-      const estimateIds = estimatesData?.map((est) => est.id) || [];
-      const { data: lineItemsData, error: lineItemsError } = await supabase
-        .from("estimate_line_items")
-        .select("*")
-        .in("estimate_id", estimateIds)
-        .order("sort_order");
-
-      if (lineItemsError) throw lineItemsError;
-
-      const { data: quotesData, error: quotesError } = await supabase
-        .from("quotes")
-        .select("id, estimate_id, total_amount, status");
-
+      const { data: quotesData, error: quotesError } = quotesResult;
       if (quotesError) throw quotesError;
 
-      const lineItemsByEstimate = (lineItemsData || []).reduce((acc: any, item: any) => {
-        if (!acc[item.estimate_id]) {
-          acc[item.estimate_id] = [];
-        }
-        acc[item.estimate_id].push({
-          id: item.id,
-          category: item.category,
-          description: item.description,
-          quantity: Number(item.quantity ?? 1),
-          pricePerUnit: Number(item.price_per_unit ?? 0),
-          total: Number(item.total ?? 0),
-          unit: item.unit,
-          sort_order: item.sort_order,
-          costPerUnit: Number(item.cost_per_unit ?? 0),
-          markupPercent: item.markup_percent,
-          markupAmount: item.markup_amount,
-          totalCost: Number(item.total_cost ?? 0),
-          totalMarkup: Number(item.total_markup ?? 0),
-        });
-        return acc;
-      }, {});
+      const toLineItem = (item: any) => ({
+        id: item.id,
+        category: item.category,
+        description: item.description,
+        quantity: Number(item.quantity ?? 1),
+        pricePerUnit: Number(item.price_per_unit ?? 0),
+        total: Number(item.total ?? 0),
+        unit: item.unit,
+        sort_order: item.sort_order,
+        costPerUnit: Number(item.cost_per_unit ?? 0),
+        markupPercent: item.markup_percent,
+        markupAmount: item.markup_amount,
+        totalCost: Number(item.total_cost ?? 0),
+        totalMarkup: Number(item.total_markup ?? 0),
+      });
 
       const quotesByEstimate = (quotesData || []).reduce((acc: any, quote: any) => {
         if (!acc[quote.estimate_id]) {
@@ -336,7 +372,7 @@ const EstimatesPage = () => {
           parent_estimate_id: est.parent_estimate_id || undefined,
           is_current_version: est.is_current_version ?? true,
           valid_for_days: est.valid_for_days || 30,
-          lineItems: lineItemsByEstimate[est.id] || [],
+          lineItems: (est.estimate_line_items || []).map(toLineItem),
           created_at: new Date(est.created_at),
           updated_at: new Date(est.updated_at),
           project_number: est.projects?.project_number,
@@ -351,10 +387,23 @@ const EstimatesPage = () => {
       setEstimates(formattedEstimates);
     } catch (error) {
       console.error("Error loading estimates:", error);
-      toast.error("Failed to load estimates.");
+      // A background reload that fails keeps the rows already on screen and
+      // says nothing; the next pull or visit tries again.
+      if (!quiet) toast.error("Failed to load estimates.");
     } finally {
       setLoading(false);
     }
+  };
+
+  loadEstimatesRef.current = loadEstimates;
+
+  // Back to the list. When the form was opened from the list, step back in
+  // history so the list returns at the place it was left (search, filters and
+  // scroll position). Opened from a link or a reload, there is no list entry
+  // to step back to: go to the list address instead.
+  const returnToList = () => {
+    if ((location.state as { fromList?: boolean } | null)?.fromList) navigate(-1);
+    else navigate("/estimates", { replace: true });
   };
 
   const handleSaveEstimate = (estimate: Estimate) => {
@@ -363,15 +412,12 @@ const EstimatesPage = () => {
     } else {
       setEstimates((prev) => [...prev, estimate]);
     }
-    setViewMode("list");
-    setSelectedEstimate(undefined);
-    setSearchParams({});
+    returnToList();
     loadEstimates();
   };
 
   const handleCreateNew = () => {
-    setSelectedEstimate(undefined);
-    setViewMode("create");
+    navigate("/estimates/new", { state: { fromList: true } });
   };
 
   const getCreateButtonText = () => {
@@ -381,13 +427,11 @@ const EstimatesPage = () => {
   };
 
   const handleEdit = (estimate: Estimate) => {
-    setSelectedEstimate(estimate);
-    setViewMode("edit");
+    navigate(`/estimates/${estimate.id}/edit`, { state: { fromList: true } });
   };
 
   const handleView = (estimate: Estimate) => {
-    setSelectedEstimate(estimate);
-    setViewMode("view");
+    navigate(`/estimates/${estimate.id}`, { state: { fromList: true } });
   };
 
   const handleDelete = async (id: string) => {
@@ -446,9 +490,7 @@ const EstimatesPage = () => {
   };
 
   const handleCancel = () => {
-    setViewMode("list");
-    setSelectedEstimate(undefined);
-    setSearchParams({});
+    returnToList();
   };
 
   if (loading) {
@@ -460,8 +502,20 @@ const EstimatesPage = () => {
   }
 
   if (viewMode !== "list") {
+    // The address names an estimate the list has not produced yet (or never
+    // will — the effect above then returns to the list).
+    if (estimateId && !selectedEstimate) {
+      return (
+        <MobilePageWrapper>
+          <BrandedLoader message="Loading estimate..." />
+        </MobilePageWrapper>
+      );
+    }
     return (
       <EstimateForm
+        // One form per estimate: jumping in history from one estimate to
+        // another must not carry the first one's fields into the second.
+        key={estimateId ?? "new"}
         mode={viewMode as "create" | "edit" | "view"}
         initialEstimate={selectedEstimate}
         preselectedProjectId={preselectedProjectId}
@@ -556,7 +610,11 @@ const EstimatesPage = () => {
           )}
           
           {isMobile && (
-            <Button
+            <>
+              {/* In-flow room for the floating button, so at the end of the list it
+                  does not sit on top of the last row. */}
+              <div className="h-20" aria-hidden="true" />
+              <Button
               variant="default"
               onClick={handleCreateNew}
               size="icon"
@@ -564,6 +622,7 @@ const EstimatesPage = () => {
             >
               <Plus className="h-6 w-6 !text-white" />
             </Button>
+            </>
           )}
         </TabsContent>
 

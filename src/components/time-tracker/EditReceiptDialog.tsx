@@ -10,8 +10,10 @@ import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { TimeEntryDialog } from './TimeEntryDialog';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { shrinkPhotoBlob } from '@/utils/shrinkPhoto';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useRoles } from '@/contexts/RoleContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
 import { getProjectCategoryOrFilter } from '@/utils/sandboxPreferences';
 import { isIOSPWA } from '@/utils/platform';
@@ -63,7 +65,9 @@ export const EditReceiptDialog = ({ receipt, open, onOpenChange, onSaved }: Edit
   const [capturedPhoto, setCapturedPhoto] = useState('');
   const [photoChanged, setPhotoChanged] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [currentUserId, setCurrentUserId] = useState<string | undefined>();
+  // From the auth context, not a server call on every open (Gotcha #63).
+  const { user } = useAuth();
+  const currentUserId = user?.id;
   
   // Data state
   const [projects, setProjects] = useState<Project[]>([]);
@@ -73,14 +77,6 @@ export const EditReceiptDialog = ({ receipt, open, onOpenChange, onSaved }: Edit
   const isOwner = receipt?.user_id === currentUserId;
   const canEdit = receipt?.approval_status !== 'approved' && (isOwner || isAdmin || isManager);
   const canDelete = receipt?.approval_status !== 'approved' && (isOwner || isAdmin || isManager);
-
-  useEffect(() => {
-    const loadUser = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      setCurrentUserId(user?.id);
-    };
-    loadUser();
-  }, []);
 
   useEffect(() => {
     if (open) {
@@ -259,10 +255,9 @@ export const EditReceiptDialog = ({ receipt, open, onOpenChange, onSaved }: Edit
       let finalImageUrl = receipt.image_url;
 
       if (photoChanged && capturedPhoto) {
-        const { data: { user } } = await supabase.auth.getUser();
         if (!user) throw new Error('Not authenticated');
 
-        const blob = await fetch(capturedPhoto).then(r => r.blob());
+        const blob = await shrinkPhotoBlob(await fetch(capturedPhoto).then(r => r.blob()));
         const fileName = `receipt_${Date.now()}.jpg`;
         const filePath = `${user.id}/receipts/${fileName}`;
 

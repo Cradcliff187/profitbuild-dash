@@ -1,3 +1,4 @@
+import { useBusyAction } from "@/hooks/useBusyAction";
 import { useState, useMemo, useImperativeHandle, forwardRef, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -50,6 +51,8 @@ export const PayeesList = forwardRef<PayeesListRef, PayeesListProps>(({ showForm
   const isMobile = useIsMobile();
   const queryClient = useQueryClient();
   const isSubmittingRef = useRef(false);
+  // The ref alone never re-rendered the Save button; this state does.
+  const [isSavingPayee, setIsSavingPayee] = useState(false);
 
   // Expose function to open new form (resets editingPayee)
   useImperativeHandle(ref, () => ({
@@ -203,7 +206,8 @@ export const PayeesList = forwardRef<PayeesListRef, PayeesListProps>(({ showForm
     });
   }, [payees, searchTerm, selectedType, servicesFilter]);
 
-  const handleDelete = async (payeeId: string) => {
+  const [handleDelete] = useBusyAction(async (payeeId: string) => handleDeleteOnce(payeeId));
+  const handleDeleteOnce = async (payeeId: string) => {
     try {
       const { error } = await supabase
         .from("payees")
@@ -221,7 +225,8 @@ export const PayeesList = forwardRef<PayeesListRef, PayeesListProps>(({ showForm
     }
   };
 
-  const handleBulkDelete = async (payeeIds: string[]) => {
+  const [handleBulkDelete] = useBusyAction(async (payeeIds: string[]) => handleBulkDeleteOnce(payeeIds));
+  const handleBulkDeleteOnce = async (payeeIds: string[]) => {
     try {
       const { error } = await supabase
         .from("payees")
@@ -239,7 +244,8 @@ export const PayeesList = forwardRef<PayeesListRef, PayeesListProps>(({ showForm
     }
   };
 
-  const handleBulkUpdateType = async (payeeIds: string[], payeeType: PayeeType) => {
+  const [handleBulkUpdateType] = useBusyAction(async (payeeIds: string[], payeeType: PayeeType) => handleBulkUpdateTypeOnce(payeeIds, payeeType));
+  const handleBulkUpdateTypeOnce = async (payeeIds: string[], payeeType: PayeeType) => {
     try {
       const { error } = await supabase
         .from("payees")
@@ -718,6 +724,7 @@ export const PayeesList = forwardRef<PayeesListRef, PayeesListProps>(({ showForm
                 onSuccess={handleFormSuccess}
                 onCancel={handleCloseForm}
                 isSubmittingRef={isSubmittingRef}
+                onSubmittingChange={setIsSavingPayee}
               />
             </div>
 
@@ -726,16 +733,16 @@ export const PayeesList = forwardRef<PayeesListRef, PayeesListProps>(({ showForm
                 type="button"
                 variant="outline"
                 onClick={handleCloseForm}
-                disabled={isSubmittingRef.current}
+                disabled={isSavingPayee}
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
                 form="payee-form"
-                disabled={isSubmittingRef.current}
+                disabled={isSavingPayee}
               >
-                {isSubmittingRef.current ? "Saving..." : (editingPayee ? "Update Payee" : "Add Payee")}
+                {isSavingPayee ? "Saving..." : (editingPayee ? "Update Payee" : "Add Payee")}
               </Button>
             </div>
           </SheetContent>

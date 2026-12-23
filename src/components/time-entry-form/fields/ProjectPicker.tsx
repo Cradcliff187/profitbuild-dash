@@ -103,7 +103,7 @@ export function ProjectPicker({
         {selected ? getProjectDisplayName(selected) : 'Select project...'}
       </Button>
       {open && !disabled && (
-        <div className="mt-2 border rounded-lg bg-card shadow-md relative z-50 max-h-64 overflow-y-auto">
+        <div className="mt-2 border rounded-lg bg-card shadow-md relative z-50 max-h-64 overflow-y-auto overscroll-contain">
           {projects.map((project) => (
             <button
               key={project.id}

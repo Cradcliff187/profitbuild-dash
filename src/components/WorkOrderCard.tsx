@@ -19,6 +19,7 @@ import { Project, ProjectStatus } from "@/types/project";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { useBusyAction } from "@/hooks/useBusyAction";
 import { formatCurrency } from '@/lib/utils';
 
 interface WorkOrderCardProps {
@@ -87,6 +88,8 @@ const WorkOrderCard = ({ workOrder, onUpdate }: WorkOrderCardProps) => {
       toast.error("An unexpected error occurred");
     }
   };
+  const [markCompleteOnce, markingComplete] = useBusyAction(handleMarkComplete);
+  const [deleteOnce, deleting] = useBusyAction(handleDeleteWorkOrder);
 
   return (
     <Card className="hover:shadow-md transition-shadow">
@@ -167,7 +170,8 @@ const WorkOrderCard = ({ workOrder, onUpdate }: WorkOrderCardProps) => {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={handleMarkComplete}
+                      onClick={markCompleteOnce}
+                      disabled={markingComplete}
                       className="gap-1"
                     >
                       <CheckCircle className="h-3 w-3" />
@@ -196,7 +200,7 @@ const WorkOrderCard = ({ workOrder, onUpdate }: WorkOrderCardProps) => {
                         </AlertDialogHeader>
                         <AlertDialogFooter>
                           <AlertDialogCancel>Cancel</AlertDialogCancel>
-                          <AlertDialogAction onClick={handleDeleteWorkOrder}>
+                          <AlertDialogAction onClick={deleteOnce} disabled={deleting}>
                             Delete
                           </AlertDialogAction>
                         </AlertDialogFooter>

@@ -1,5 +1,7 @@
+import { useBusyAction } from "@/hooks/useBusyAction";
 import { refreshProjectDependentData } from "@/lib/queryClient";
 import { useState, useEffect, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { Building2, Plus, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,13 +18,14 @@ import { ProjectBulkActions } from "@/components/ProjectBulkActions";
 import { Project, ProjectStatus, PROJECT_STATUSES } from "@/types/project";
 import { useRoles } from "@/contexts/RoleContext";
 import { Estimate } from "@/types/estimate";
-import { Quote } from "@/types/quote";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { ProjectWithFinancials } from "@/types/projectFinancials";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { usePagination } from "@/hooks/usePagination";
+import { useHistoryState } from "@/hooks/useHistoryState";
+import { useAuth } from "@/contexts/AuthContext";
 import { getProjectCategoryOrFilter } from "@/utils/sandboxPreferences";
 import { hasProjectPeopleColumns, matchesSourceFilter } from "@/utils/projectSource";
 import { ProjectPeopleSheet } from "@/components/projects/ProjectPeopleSheet";
@@ -37,25 +40,34 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
+interface ProjectsPageData {
+  projects: ProjectWithFinancials[];
+  estimates: Estimate[];
+}
+
+// Stable empties so memoised filtering does not re-run on every render while loading.
+const NO_PROJECTS: ProjectWithFinancials[] = [];
+const NO_ESTIMATES: Estimate[] = [];
+
 const Projects = () => {
   const isMobile = useIsMobile();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { isFieldWorkerOnly } = useRoles();
-  const [projects, setProjects] = useState<ProjectWithFinancials[]>([]);
-  const [estimates, setEstimates] = useState<Estimate[]>([]);
-  const [quotes, setQuotes] = useState<Quote[]>([]);
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
   // `expenses` state was fetched but never read — the unused data is sourced
   // from reporting.project_financials (via get_profit_analysis_data RPC) instead.
   // Removed to avoid fetching up to 1,000 rows per page load and to eliminate
   // the silent row-drop risk from the PostgREST default cap.
   const [clients, setClients] = useState<Array<{ id: string; client_name: string; }>>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [showExportModal, setShowExportModal] = useState(false);
+  // Search, filters and sort are remembered per history entry, so going Back
+  // from a project returns to the list as it was left (useHistoryState).
   // Field workers default to active statuses (in_progress + approved) — jobs
   // currently in flight, the only ones they're likely to be working on. They
   // can clear/widen the filter manually. Admins/managers get unfiltered.
-  const [filters, setFilters] = useState<ProjectSearchFilters>({
+  const [filters, setFilters, filtersRestored] = useHistoryState<ProjectSearchFilters>("projects.filters", () => ({
     searchText: "",
     status: isFieldWorkerOnly ? ['in_progress', 'approved'] : [],
     jobType: [],
@@ -65,14 +77,16 @@ const Projects = () => {
     budgetRange: { min: null, max: null },
     sortBy: 'date',
     sortOrder: 'desc',
-  });
+  }));
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
   const [bulkSourceOpen, setBulkSourceOpen] = useState(false);
-  const [pageSize, setPageSize] = useState(50);
+  const [pageSize, setPageSize] = useHistoryState("projects.pageSize", 50);
 
   // Apply URL parameters to filters on mount
   useEffect(() => {
+    // Coming Back to this entry: the filters are already as the user left them.
+    if (filtersRestored) return;
     const statusParam = searchParams.get('status');
     
     if (statusParam) {
@@ -81,11 +95,11 @@ const Projects = () => {
         status: [statusParam as ProjectStatus]
       }));
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
-  // Load projects and clients from Supabase
+  // Load clients from Supabase (projects load through the query below)
   useEffect(() => {
-    loadProjects();
     loadClients();
   }, []);
 
@@ -104,177 +118,166 @@ const Projects = () => {
     setClients(data || []);
   };
 
-  const loadProjects = async () => {
-    try {
-      setIsLoading(true);
+  // Everything the list needs, in one cached query. Cached so that coming
+  // Back from a project paints the list at once (and the scroll position can
+  // be put back before the first frame) instead of showing the loader again.
+  // The user id is part of the key so one person's rows are never shown to the
+  // next person who signs in on the same device.
+  const fetchProjectsPage = async (): Promise<ProjectsPageData> => {
+    // Load all related data (exclude unassigned project and work orders)
+    // Include reporting financials (total_invoiced, total_expenses) for complete/cancelled display.
+    // The Settings > Developer toggle adds the SYS-TEST sandbox project (category=system) alongside
+    // normal construction projects so it can be clicked into for testing reactive UI flows.
+    const [projectsRes, estimatesRes, changeOrdersRes, financialsRes, coLineItemsRes] = await Promise.all([
+      supabase.from('projects').select('*').or(getProjectCategoryOrFilter()).or('project_type.eq.construction_project,project_type.is.null').order('created_at', { ascending: false }),
+      supabase.from('estimates').select('*, estimate_line_items(id, category)'),
+      // (removed: every quote was downloaded here and never read)
+      // (dead-code removed: the `expenses` fetch was unused — see state declaration comment above)
+      supabase.from('change_orders').select('project_id, client_amount, cost_impact, status').eq('status', 'approved'),
+      supabase.rpc('get_profit_analysis_data', { status_filter: ['estimating', 'approved', 'in_progress', 'complete', 'on_hold', 'cancelled'] }),
+      supabase.from('change_order_line_items').select('id, category, change_orders!inner(project_id, status)').eq('change_orders.status', 'approved')
+    ]);
+
+    if (projectsRes.error) throw projectsRes.error;
+    if (estimatesRes.error) throw estimatesRes.error;
+    if (changeOrdersRes.error) throw changeOrdersRes.error;
+    if (financialsRes.error) throw financialsRes.error;
+
+    // Map project id -> { total_invoiced, total_expenses } for merge into projects
+    const financialsByProjectId = (financialsRes.data || []).reduce((acc: Record<string, { total_invoiced: number; total_expenses: number }>, row: any) => {
+      acc[row.id] = { total_invoiced: row.total_invoiced ?? 0, total_expenses: row.total_expenses ?? 0 };
+      return acc;
+    }, {});
+
+    const formattedProjects = projectsRes.data?.map((project: any) => {
+      const financials = financialsByProjectId[project.id] || { total_invoiced: 0, total_expenses: 0 };
+      // Calculate change order aggregates for this project
+      const projectChangeOrders = (changeOrdersRes.data || []).filter(co => co.project_id === project.id);
+      const changeOrderCount = projectChangeOrders.length;
+      const changeOrderRevenue = projectChangeOrders.reduce((sum, co) => sum + (co.client_amount || 0), 0);
+      const changeOrderCosts = projectChangeOrders.reduce((sum, co) => sum + (co.cost_impact || 0), 0);
       
-      // Load all related data (exclude unassigned project and work orders)
-      // Include reporting financials (total_invoiced, total_expenses) for complete/cancelled display.
-      // The Settings > Developer toggle adds the SYS-TEST sandbox project (category=system) alongside
-      // normal construction projects so it can be clicked into for testing reactive UI flows.
-      const [projectsRes, estimatesRes, quotesRes, changeOrdersRes, financialsRes, coLineItemsRes] = await Promise.all([
-        supabase.from('projects').select('*').or(getProjectCategoryOrFilter()).or('project_type.eq.construction_project,project_type.is.null').order('created_at', { ascending: false }),
-        supabase.from('estimates').select('*, estimate_line_items(id, category)'),
-        supabase.from('quotes').select('*'),
-        // (dead-code removed: the `expenses` fetch was unused — see state declaration comment above)
-        supabase.from('change_orders').select('project_id, client_amount, cost_impact, status').eq('status', 'approved'),
-        supabase.rpc('get_profit_analysis_data', { status_filter: ['estimating', 'approved', 'in_progress', 'complete', 'on_hold', 'cancelled'] }),
-        supabase.from('change_order_line_items').select('id, category, change_orders!inner(project_id, status)').eq('change_orders.status', 'approved')
-      ]);
+      // Get original contract amount (estimate total before change orders)
+      const approvedEstimate = estimatesRes.data?.find(e => 
+        e.project_id === project.id && e.status === 'approved'
+      );
+      const originalContractAmount = approvedEstimate?.total_amount || 0;
 
-      if (projectsRes.error) throw projectsRes.error;
-      if (estimatesRes.error) throw estimatesRes.error;
-      if (quotesRes.error) throw quotesRes.error;
-      if (changeOrdersRes.error) throw changeOrdersRes.error;
-      if (financialsRes.error) throw financialsRes.error;
+      return {
+        ...project, // Keep all database fields including calculated financials
+        start_date: project.start_date ? new Date(project.start_date) : undefined,
+        end_date: project.end_date ? new Date(project.end_date) : undefined,
+        created_at: new Date(project.created_at),
+        updated_at: new Date(project.updated_at),
+        // From reporting.project_financials (via get_profit_analysis_data) for complete/cancelled display
+        total_invoiced: financials.total_invoiced,
+        total_expenses: financials.total_expenses,
+        actualExpenses: financials.total_expenses,
+        // Map database fields to ProjectWithFinancials interface
+        originalContractAmount,
+        changeOrderRevenue,
+        changeOrderCount,
+        changeOrderCosts,
+        changeOrderNetMargin: changeOrderRevenue - changeOrderCosts,
+        originalEstimatedCosts: project.original_est_costs || 0,
+        adjustedEstCosts: project.adjusted_est_costs || 0,
+        costVariance: (project.adjusted_est_costs || 0) - (project.original_est_costs || 0),
+      };
+    }) || [];
 
-      // Map project id -> { total_invoiced, total_expenses } for merge into projects
-      const financialsByProjectId = (financialsRes.data || []).reduce((acc: Record<string, { total_invoiced: number; total_expenses: number }>, row: any) => {
-        acc[row.id] = { total_invoiced: row.total_invoiced ?? 0, total_expenses: row.total_expenses ?? 0 };
-        return acc;
-      }, {});
+    const formattedEstimates = estimatesRes.data?.map((estimate: any) => ({
+      id: estimate.id,
+      project_id: estimate.project_id,
+      estimate_number: estimate.estimate_number,
+      revision_number: estimate.revision_number,
+      date_created: new Date(estimate.date_created),
+      valid_until: estimate.valid_until ? new Date(estimate.valid_until) : undefined,
+      status: estimate.status,
+      total_amount: estimate.total_amount,
+      total_cost: estimate.total_cost || 0,
+      notes: estimate.notes,
+      created_by: estimate.created_by,
+      contingency_percent: estimate.contingency_percent ?? 10.0,
+      contingency_amount: estimate.contingency_amount,
+      contingency_used: estimate.contingency_used || 0,
+      version_number: estimate.version_number || 1,
+      parent_estimate_id: estimate.parent_estimate_id || undefined,
+      is_current_version: estimate.is_current_version ?? true,
+      valid_for_days: estimate.valid_for_days || 30,
+      created_at: new Date(estimate.created_at),
+      updated_at: new Date(estimate.updated_at),
+      project_name: formattedProjects.find(p => p.id === estimate.project_id)?.project_name,
+      client_name: formattedProjects.find(p => p.id === estimate.project_id)?.client_name,
+      lineItems: (estimate.estimate_line_items || []).map((item: any) => ({
+        id: item.id,
+        category: item.category,
+      })),
+      defaultMarkupPercent: 25,
+      targetMarginPercent: 20
+    })) || [];
 
-      const formattedProjects = projectsRes.data?.map((project: any) => {
-        const financials = financialsByProjectId[project.id] || { total_invoiced: 0, total_expenses: 0 };
-        // Calculate change order aggregates for this project
-        const projectChangeOrders = (changeOrdersRes.data || []).filter(co => co.project_id === project.id);
-        const changeOrderCount = projectChangeOrders.length;
-        const changeOrderRevenue = projectChangeOrders.reduce((sum, co) => sum + (co.client_amount || 0), 0);
-        const changeOrderCosts = projectChangeOrders.reduce((sum, co) => sum + (co.cost_impact || 0), 0);
-        
-        // Get original contract amount (estimate total before change orders)
-        const approvedEstimate = estimatesRes.data?.find(e => 
-          e.project_id === project.id && e.status === 'approved'
-        );
-        const originalContractAmount = approvedEstimate?.total_amount || 0;
+    // (dead-code removed: formattedExpenses / displayableExpenses derivation
+    // previously ended at setExpenses(...) below, which was never read anywhere.)
 
-        return {
-          ...project, // Keep all database fields including calculated financials
-          start_date: project.start_date ? new Date(project.start_date) : undefined,
-          end_date: project.end_date ? new Date(project.end_date) : undefined,
-          created_at: new Date(project.created_at),
-          updated_at: new Date(project.updated_at),
-          // From reporting.project_financials (via get_profit_analysis_data) for complete/cancelled display
-          total_invoiced: financials.total_invoiced,
-          total_expenses: financials.total_expenses,
-          actualExpenses: financials.total_expenses,
-          // Map database fields to ProjectWithFinancials interface
-          originalContractAmount,
-          changeOrderRevenue,
-          changeOrderCount,
-          changeOrderCosts,
-          changeOrderNetMargin: changeOrderRevenue - changeOrderCosts,
-          originalEstimatedCosts: project.original_est_costs || 0,
-          adjustedEstCosts: project.adjusted_est_costs || 0,
-          costVariance: (project.adjusted_est_costs || 0) - (project.original_est_costs || 0),
-        };
-      }) || [];
+    // Projects already have financial fields from database triggers.
+    // Add display-only enrichment (e.g. line item counts).
+    const changeOrderLineItems = coLineItemsRes.data || [];
 
-      const formattedEstimates = estimatesRes.data?.map((estimate: any) => ({
-        id: estimate.id,
-        project_id: estimate.project_id,
-        estimate_number: estimate.estimate_number,
-        revision_number: estimate.revision_number,
-        date_created: new Date(estimate.date_created),
-        valid_until: estimate.valid_until ? new Date(estimate.valid_until) : undefined,
-        status: estimate.status,
-        total_amount: estimate.total_amount,
-        total_cost: estimate.total_cost || 0,
-        notes: estimate.notes,
-        created_by: estimate.created_by,
-        contingency_percent: estimate.contingency_percent ?? 10.0,
-        contingency_amount: estimate.contingency_amount,
-        contingency_used: estimate.contingency_used || 0,
-        version_number: estimate.version_number || 1,
-        parent_estimate_id: estimate.parent_estimate_id || undefined,
-        is_current_version: estimate.is_current_version ?? true,
-        valid_for_days: estimate.valid_for_days || 30,
-        created_at: new Date(estimate.created_at),
-        updated_at: new Date(estimate.updated_at),
-        project_name: formattedProjects.find(p => p.id === estimate.project_id)?.project_name,
-        client_name: formattedProjects.find(p => p.id === estimate.project_id)?.client_name,
-        lineItems: (estimate.estimate_line_items || []).map((item: any) => ({
-          id: item.id,
-          category: item.category,
-        })),
-        defaultMarkupPercent: 25,
-        targetMarginPercent: 20
-      })) || [];
+    const enrichedProjects = formattedProjects.map((project: any) => {
+      const projectEstimates = formattedEstimates.filter((e: any) => e.project_id === project.id);
+      const approvedEstimate = projectEstimates.find((e: any) =>
+        e.status === 'approved' && e.is_current_version
+      ) ?? projectEstimates.find((e: any) => e.status === 'approved');
 
-      const formattedQuotes = quotesRes.data?.map((quote: any) => ({
-        id: quote.id,
-        project_id: quote.project_id,
-        estimate_id: quote.estimate_id,
-        payee_id: quote.payee_id,
-        quoteNumber: quote.quote_number, // Map to correct property name
-        total: quote.total_amount,
-        date_received: new Date(quote.date_received),
-        date_expires: quote.date_expires ? new Date(quote.date_expires) : undefined,
-        status: quote.status,
-        notes: quote.notes,
-        attachment_url: quote.attachment_url,
-        created_at: new Date(quote.created_at),
-        updated_at: new Date(quote.updated_at),
-        // Add required properties from Quote interface
-        projectName: formattedProjects.find(p => p.id === quote.project_id)?.project_name || '',
-        client: formattedProjects.find(p => p.id === quote.project_id)?.client_name || '',
-        quotedBy: 'Unknown', // Default value
-        dateReceived: new Date(quote.date_received),
-        includes_materials: quote.includes_materials ?? true,
-        includes_labor: quote.includes_labor ?? true,
-        lineItems: [], // Empty array for line items
-        subtotals: {
-          labor: 0,
-          subcontractors: 0,
-          materials: 0,
-          equipment: 0,
-          other: 0
-        },
-        createdAt: new Date(quote.created_at)
-      })) || [];
+      const totalLineItemCount = (() => {
+        // Non-labor estimate line items
+        const estimateSource = approvedEstimate
+          || projectEstimates.find((e: any) => e.is_current_version);
+        const estCount = (estimateSource?.lineItems || [])
+          .filter((li: any) => li.category !== 'labor_internal').length;
 
-      // (dead-code removed: formattedExpenses / displayableExpenses derivation
-      // previously ended at setExpenses(...) below, which was never read anywhere.)
+        // Approved change order line items for this project
+        const coCount = changeOrderLineItems
+          .filter((cli: any) => {
+            const co = Array.isArray(cli.change_orders) ? cli.change_orders[0] : cli.change_orders;
+            return co?.project_id === project.id;
+          }).length;
 
-      // Projects already have financial fields from database triggers.
-      // Add display-only enrichment (e.g. line item counts).
-      const changeOrderLineItems = coLineItemsRes.data || [];
+        return estCount + coCount;
+      })();
 
-      const enrichedProjects = formattedProjects.map((project: any) => {
-        const projectEstimates = formattedEstimates.filter((e: any) => e.project_id === project.id);
-        const approvedEstimate = projectEstimates.find((e: any) =>
-          e.status === 'approved' && e.is_current_version
-        ) ?? projectEstimates.find((e: any) => e.status === 'approved');
+      return { ...project, totalLineItemCount };
+    });
 
-        const totalLineItemCount = (() => {
-          // Non-labor estimate line items
-          const estimateSource = approvedEstimate
-            || projectEstimates.find((e: any) => e.is_current_version);
-          const estCount = (estimateSource?.lineItems || [])
-            .filter((li: any) => li.category !== 'labor_internal').length;
+    return {
+      projects: enrichedProjects as ProjectWithFinancials[],
+      estimates: formattedEstimates as Estimate[],
+    };
+  };
 
-          // Approved change order line items for this project
-          const coCount = changeOrderLineItems
-            .filter((cli: any) => {
-              const co = Array.isArray(cli.change_orders) ? cli.change_orders[0] : cli.change_orders;
-              return co?.project_id === project.id;
-            }).length;
+  const projectsQueryKey = ['projects-page', user?.id ?? null, getProjectCategoryOrFilter()] as const;
+  const projectsQuery = useQuery({
+    queryKey: projectsQueryKey,
+    queryFn: fetchProjectsPage,
+    enabled: !!user,
+    staleTime: 30 * 1000,
+    retry: 1,
+  });
+  const projects = projectsQuery.data?.projects ?? NO_PROJECTS;
+  const estimates = projectsQuery.data?.estimates ?? NO_ESTIMATES;
+  // True only until the first result arrives. A reload (pull-to-refresh, after
+  // a bulk change, coming back to a cached list) keeps the rows on screen.
+  const isLoading = projectsQuery.isPending;
 
-          return estCount + coCount;
-        })();
+  useEffect(() => {
+    if (!projectsQuery.error) return;
+    console.error('Error loading projects:', projectsQuery.error);
+    toast.error("Failed to load projects.");
+  }, [projectsQuery.error]);
 
-        return { ...project, totalLineItemCount };
-      });
-
-      setProjects(enrichedProjects as ProjectWithFinancials[]);
-      setEstimates(formattedEstimates);
-      setQuotes(formattedQuotes);
-    } catch (error) {
-      console.error('Error loading projects:', error);
-      toast.error("Failed to load projects.");
-    } finally {
-      setIsLoading(false);
-    }
+  const refetchProjects = projectsQuery.refetch;
+  const loadProjects = async () => {
+    await refetchProjects();
   };
 
   const handleCreateNew = () => {
@@ -283,7 +286,7 @@ const Projects = () => {
 
   const handleEdit = (project: Project) => {
     // Navigate to the dedicated edit page
-    window.location.href = `/projects/${project.id}/edit`;
+    navigate(`/projects/${project.id}/edit`);
   };
 
   // Click-through routing is role-aware. Field workers land on /schedule
@@ -298,7 +301,7 @@ const Projects = () => {
     }
   };
 
-  const handleDelete = async (projectId: string) => {
+  const handleDeleteOnce = async (projectId: string) => {
     try {
       console.log('Deleting project:', projectId);
       
@@ -312,9 +315,9 @@ const Projects = () => {
         throw error;
       }
 
-      // Update local state
-      setProjects(prevProjects => 
-        prevProjects.filter(p => p.id !== projectId)
+      // Drop the row from the cached list right away
+      queryClient.setQueryData<ProjectsPageData>(projectsQueryKey, (old) =>
+        old ? { ...old, projects: old.projects.filter((p) => p.id !== projectId) } : old,
       );
 
       toast.success("Project and all related data deleted successfully");
@@ -340,7 +343,7 @@ const Projects = () => {
     }
   };
 
-  const handleBulkStatusUpdate = async (status: ProjectStatus) => {
+  const handleBulkStatusUpdateOnce = async (status: ProjectStatus) => {
     if (selectedIds.length === 0) return;
 
     try {
@@ -354,15 +357,15 @@ const Projects = () => {
       toast.success(`${selectedIds.length} ${selectedIds.length === 1 ? 'project' : 'projects'} updated to ${PROJECT_STATUSES.find(s => s.value === status)?.label || status}`);
 
       setSelectedIds([]);
+      // Marks every cached query stale, this page's list included — it refetches in place.
       refreshProjectDependentData();
-      loadProjects();
     } catch (error: any) {
       console.error('Error updating project status:', error);
       toast.error(error.message || "Failed to update project status");
     }
   };
 
-  const handleBulkDelete = async () => {
+  const handleBulkDeleteOnce = async () => {
     if (selectedIds.length === 0) return;
 
     try {
@@ -378,13 +381,19 @@ const Projects = () => {
 
       setSelectedIds([]);
       setBulkDeleteDialogOpen(false);
+      // Marks every cached query stale, this page's list included — it refetches in place.
       refreshProjectDependentData();
-      loadProjects();
     } catch (error: any) {
       console.error('Error deleting projects:', error);
       toast.error(error.message || "Failed to delete projects");
     }
   };
+
+  // One tap, one action (Gotcha #89): a second click while the first is still
+  // running is ignored.
+  const [handleDelete] = useBusyAction(handleDeleteOnce);
+  const [handleBulkStatusUpdate] = useBusyAction(handleBulkStatusUpdateOnce);
+  const [handleBulkDelete] = useBusyAction(handleBulkDeleteOnce);
 
   // Source facet + bulk action: office-only, and dormant until the project
   // source columns exist in the database (Rule 45).
@@ -472,6 +481,7 @@ const Projects = () => {
     totalItems: filteredAndSortedProjects.length,
     pageSize,
     initialPage: 1,
+    historyKey: 'projects.page',
   });
 
   // Get paginated projects
@@ -569,7 +579,11 @@ const Projects = () => {
               {/* Mobile FAB — admins/managers only. Field workers don't create
                   projects; their primary actions live on /time-tracker. */}
               {isMobile && !isFieldWorkerOnly && (
-                <Button
+                <>
+                  {/* In-flow room for the floating button, so at the end of the list it
+                      does not sit on top of the last row. */}
+                  <div className="h-20" aria-hidden="true" />
+                  <Button
                   variant="default"
                   onClick={handleCreateNew}
                   size="icon"
@@ -577,6 +591,7 @@ const Projects = () => {
                 >
                   <Plus className="h-6 w-6 !text-white" />
                 </Button>
+                </>
               )}
             </div>
           )}

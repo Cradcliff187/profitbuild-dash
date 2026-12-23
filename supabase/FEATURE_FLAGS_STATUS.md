@@ -36,6 +36,21 @@ Resolution via `useDbFeatureFlag('receipt_scan')`; admin UI at `/settings/featur
 ### Rollout plan
 Tom-only until a week of real receipts is in `receipts.ocr_data`. Run the accuracy SQL in the plan doc; flip globally only when totals ≥ 90 % and vendor ≥ 85 %. Provider: OpenAI `gpt-4o` today; add `ANTHROPIC_API_KEY` to switch to Claude.
 
+## Required Note on Time Entries (Dec 2026)
+
+**Flag Name**: `time_entry_note_required`
+**Status**: ✅ **ON globally** (row created Dec 16 2026; turned on by Chris the same day). No per-user overrides.
+**Last Updated**: December 16, 2026
+
+| Flag | Controls |
+|---|---|
+| `time_entry_note_required` | A note is required on a time entry for any work order (what the Work Orders page lists: `projects.project_type = 'work_order'` on a `construction` job) and for job 225-065. **Never for time off** (006-SICK, 007-VAC, 008-HOL) or any other overhead or system bucket, although the database stores those as type `work_order` too. The notes box on the time-entry form says "Required"; if it is left blank, Save opens a pop-up with a text box and saves from there. Same rule on worker add, worker edit, admin add, admin edit, and Copy yesterday / last Friday. Flag off = the form as it was before. |
+
+Resolution via `useDbFeatureFlag('time_entry_note_required')` (wrapped by `useTimeEntryNoteFlag`); admin UI at `/settings/feature-flags`. Summary in CLAUDE.md Rule 50. To add another job to the rule, add its number to `NOTE_REQUIRED_PROJECT_NUMBERS` in `src/utils/timeEntryNoteRule.ts`.
+
+### Notes
+Corrected Dec 16 2026: the job is 225-065 (225-165 was given by mistake), and time off does not ask. G&A time (002-GA) does not ask either; add `'002-GA'` to the array above if it should. It is a screen rule: the admin weekly grid, CSV import and anything written outside the app are not covered, and nothing in the database enforces it.
+
 ## QuickBooks Integration
 
 **Flag Name**: `quickbooks_auto_sync`

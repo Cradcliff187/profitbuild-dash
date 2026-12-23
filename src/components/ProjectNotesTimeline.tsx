@@ -24,7 +24,7 @@ interface ProjectNotesTimelineProps {
 }
 
 export function ProjectNotesTimeline({ projectId, inSheet = false, hideComposer = false }: ProjectNotesTimelineProps) {
-  const { notes, isLoading, updateNote, deleteNote } = useProjectNotes(projectId);
+  const { notes, isLoading, updateNoteAsync, deleteNote } = useProjectNotes(projectId);
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
@@ -47,9 +47,15 @@ export function ProjectNotesTimeline({ projectId, inSheet = false, hideComposer 
     setEditText('');
   };
 
-  const handleSaveEdit = () => {
+  const handleSaveEdit = async () => {
     if (!editingNoteId || !editText.trim()) return;
-    updateNote({ id: editingNoteId, text: editText.trim() });
+    // Close the edit box only once the save has worked — otherwise a failed
+    // save threw the edited text away.
+    try {
+      await updateNoteAsync({ id: editingNoteId, text: editText.trim() });
+    } catch {
+      return; // the mutation has already toasted; keep the text
+    }
     setEditingNoteId(null);
     setEditText('');
   };
@@ -106,7 +112,10 @@ export function ProjectNotesTimeline({ projectId, inSheet = false, hideComposer 
   }
 
   const renderNotesList = (variant: 'default' | 'compact', maxHeight?: string) => (
-    <ScrollArea className={maxHeight ? `flex-1 ${maxHeight}` : 'flex-1'}>
+    // Radix wraps the content in a `display: table` box, which grows to fit an
+    // unbreakable string (a long link) and makes the whole list slide sideways
+    // on a phone. `!block` lets it wrap instead.
+    <ScrollArea className={`[&>div>div]:!block ${maxHeight ? `flex-1 ${maxHeight}` : 'flex-1'}`}>
       <div className={`${variant === 'compact' ? 'p-1 space-y-1' : 'p-2 space-y-2'}`}>
         {notes.length > 0 ? (
           notes.map((note) => (

@@ -1,4 +1,6 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { keepTypedQuoteLines } from "@/utils/quoteLineSelection";
+import { useBusyAction } from "@/hooks/useBusyAction";
 import { Save, Plus, TrendingUp, TrendingDown, FileText, Download, Eye, Printer, MoreHorizontal, Trash2, Check, ChevronsUpDown, AlertTriangle } from "lucide-react";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
@@ -98,7 +100,8 @@ interface QuoteFormProps {
   estimates: Estimate[];
   initialQuote?: Quote;
   preSelectedEstimateId?: string;
-  onSave: (quote: Quote) => void;
+  /** May return a promise; the Save button stays busy until it settles. */
+  onSave: (quote: Quote) => void | Promise<void>;
   onCancel: () => void;
   mode?: 'edit' | 'view';
   /** When provided, generated contract(s) for this quote are shown in the Quote Document section */
@@ -121,6 +124,9 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
   const isMobile = useIsMobile();
   const isEdit = !!initialQuote;
   const isViewMode = mode === 'view';
+  // Making a NEW quote: the phone layout lists every line so they can be ticked.
+  // Editing or viewing keeps listing only the quote's own lines.
+  const pickingLines = !isViewMode && !initialQuote;
   
   // Initialize selectedEstimate synchronously when editing
   const [selectedEstimate, setSelectedEstimate] = useState<Estimate | undefined>(() => {
@@ -285,10 +291,19 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
     }
   }, [isEdit, initialQuote?.estimate_id, estimates, selectedEstimate]);
 
+  // Seed the form from the quote ONCE per quote, not every time the quote
+  // object gets a new identity. The parent's data refetches when the app comes
+  // back to the front (and on any realtime nudge) and hands down fresh — but
+  // identical — objects; re-seeding on those wiped whatever had been typed.
+  const seededQuoteIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (initialQuote) {
+      // The estimate list can arrive after the quote; pick it up without
+      // touching typed values (same estimate id = no change).
       const estimate = estimates.find(e => e.id === initialQuote.estimate_id);
-      if (estimate) setSelectedEstimate(estimate);
+      if (estimate) setSelectedEstimate(prev => (prev?.id === estimate.id ? prev : estimate));
+      if (seededQuoteIdRef.current === initialQuote.id) return;
+      seededQuoteIdRef.current = initialQuote.id;
       setDateReceived(initialQuote.dateReceived);
       setStatus(initialQuote.status);
       setValidUntil(initialQuote.valid_until);
@@ -485,10 +500,12 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
         ))
       );
 
-      const quoteLineItems = validItems.map(item => 
-        createQuoteLineItemFromSource(item, item.source)
+      // Lines that are still ticked keep what was typed on them; only a newly
+      // ticked line is built from the estimate. Rebuilding them all here reset
+      // the costs already entered whenever another line was ticked.
+      setLineItems(prev =>
+        keepTypedQuoteLines(prev, validItems, item => createQuoteLineItemFromSource(item, item.source))
       );
-      setLineItems(quoteLineItems);
     } else if (selectedEstimate && !initialQuote && selectedLineItemIds.length === 0) {
       setLineItems([]);
     }
@@ -732,9 +749,16 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
     // passed, so it can never appear alongside a "fix validation errors" toast
     // (the old placement fired it before validation, producing contradictory toasts).
     toast.info("Saving Quote", { description: "Processing quote details..." });
-    onSave(quote);
+    // Awaited so the button stays busy until the save has finished (the parent's
+    // handler is async and navigates away on success).
+    await onSave(quote);
     // Success toast moved to Quotes.tsx handleSaveQuote (shown after DB confirms save)
   };
+
+  // The save button never disabled itself. On /quotes/new a duplicate-number
+  // error is retried with a fresh number, so a double tap made two quotes; two
+  // overlapping updates could double the line items. One save at a time.
+  const [saveOnce, saving] = useBusyAction(handleSave);
 
   // Change order quotes don't need an estimate - show loading only if we're expecting an estimate
   if (!selectedEstimate) {
@@ -947,12 +971,40 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
               
               {/* Line Items Header - desktop: full selection UI; mobile: minimal label only */}
               {isMobile ? (
-                <div className="mb-2">
-                  <h3 className="font-medium text-sm">Items in this quote</h3>
-                  <p className="text-xs text-muted-foreground">
-                    {selectedLineItemIds.length} {selectedLineItemIds.length === 1 ? "item" : "items"}
-                  </p>
-                </div>
+                pickingLines ? (
+                  // New quote on a phone: every line is listed so there is
+                  // something to tick (the list used to show ticked lines only,
+                  // which on a new quote is none).
+                  <div className="mb-2 flex items-end justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="font-medium text-sm">Line items</h3>
+                      <p className="text-xs text-muted-foreground">
+                        {!selectedPayee ? (
+                          <span className="text-orange-600">Select a vendor first to choose line items</span>
+                        ) : (
+                          `${selectedLineItemIds.length} of ${selectedEstimate.lineItems.length + changeOrderLineItems.length} selected`
+                        )}
+                      </p>
+                    </div>
+                    {selectedPayee && (
+                      <div className="flex shrink-0 gap-2">
+                        <Button variant="outline" size="sm" onClick={selectAllLineItems}>
+                          Select All
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={clearAllLineItems}>
+                          Clear
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="mb-2">
+                    <h3 className="font-medium text-sm">Items in this quote</h3>
+                    <p className="text-xs text-muted-foreground">
+                      {selectedLineItemIds.length} {selectedLineItemIds.length === 1 ? "item" : "items"}
+                    </p>
+                  </div>
+                )
               ) : (
                 <div className="flex items-center justify-between">
                   <div>
@@ -994,7 +1046,7 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
               {isMobile ? (
                 <div className="space-y-2">
                   {selectedEstimate.lineItems
-                    .filter((item) => selectedLineItemIds.includes(item.id))
+                    .filter((item) => pickingLines || selectedLineItemIds.includes(item.id))
                     .map((item) => {
                     const isInternal = item.category === LineItemCategory.LABOR ||
                                       item.category === LineItemCategory.MANAGEMENT;
@@ -1019,7 +1071,8 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
                         )}
                       >
                         <CardContent className="p-3 space-y-2">
-                          <div className="flex items-start gap-2">
+                          {/* A label, so a tap anywhere on the row ticks the box. */}
+                          <label className={cn("flex items-start gap-2", !isViewMode && !isInternal && selectedPayee && "cursor-pointer")}>
                             {!isViewMode && (
                               <Checkbox
                                 checked={isSelected}
@@ -1047,7 +1100,7 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
                                 {item.description}
                               </p>
                             </div>
-                          </div>
+                          </label>
 
                           <div className="grid grid-cols-2 gap-2 pt-2 border-t text-xs">
                             <div>
@@ -1122,7 +1175,7 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
                         Change Order Items
                       </div>
                       {changeOrderLineItems
-                        .filter((item) => selectedLineItemIds.includes(item.id))
+                        .filter((item) => pickingLines || selectedLineItemIds.includes(item.id))
                         .map((item) => {
                         const isSelected = selectedLineItemIds.includes(item.id);
                         const quoteItem = lineItems.find(li => li.changeOrderLineItemId === item.id);
@@ -1143,7 +1196,7 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
                             )}
                           >
                             <CardContent className="p-3 space-y-2">
-                              <div className="flex items-start gap-2">
+                              <label className={cn("flex items-start gap-2", !isViewMode && selectedPayee && "cursor-pointer")}>
                                 {!isViewMode && (
                                   <Checkbox
                                     checked={isSelected}
@@ -1162,7 +1215,7 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
                                     {item.description}
                                   </p>
                                 </div>
-                              </div>
+                              </label>
 
                               <div className="grid grid-cols-2 gap-2 pt-2 border-t text-xs">
                                 <div>
@@ -1650,10 +1703,10 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
           </div>
           {!isViewMode && (
             <Button 
-              onClick={handleSave}
-              disabled={(!selectedEstimate && !initialQuote) || !selectedPayee || (selectedEstimate && selectedLineItemIds.length === 0)}
+              onClick={saveOnce}
+              disabled={saving || (!selectedEstimate && !initialQuote) || !selectedPayee || (selectedEstimate && selectedLineItemIds.length === 0)}
             >
-              {initialQuote ? 'Update Quote' : 'Create Quote'}
+              {saving ? 'Saving...' : initialQuote ? 'Update Quote' : 'Create Quote'}
             </Button>
           )}
         </div>

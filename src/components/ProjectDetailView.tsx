@@ -72,7 +72,8 @@ export const ProjectDetailView = () => {
   // ProjectDetailView owns its own scroll container (h-full + inner overflow-auto),
   // so AppLayout's reset can't reach it — reset the inner scroller here too.
   const innerScrollRef = useRef<HTMLDivElement | null>(null);
-  useScrollToTopOnNavigate(innerScrollRef);
+  // AppLayout's instance owns the window; this one owns the project scroller.
+  useScrollToTopOnNavigate(innerScrollRef, { id: 'project', includeWindow: false });
   const queryClient = useQueryClient();
   const isMobile = useIsMobile();
   const { isFieldWorker, isFieldWorkerOnly } = useRoles();
@@ -94,7 +95,11 @@ export const ProjectDetailView = () => {
     isLoading,
     loadProjectData,
     handleSaveQuote,
-  } = useProjectData(projectId);
+  } = useProjectData(projectId, {
+    // A field-only user's project screens show the job, not its money: skip
+    // the estimates, quotes, expenses, change orders and financials entirely.
+    officeData: !isFieldWorkerOnly,
+  });
 
   const [projectOptions, setProjectOptions] = useState<Array<{ id: string; project_number: string | null; project_name: string | null; client_name: string | null }>>([]);
   const [projectSwitcherOpen, setProjectSwitcherOpen] = useState(false);
@@ -130,11 +135,14 @@ export const ProjectDetailView = () => {
   // loaded yet; the AppBreadcrumbs component renders null for <2 items.
   const breadcrumbItems = useProjectBreadcrumbs(project, estimates, quotes, isMobile);
 
+  // The project switcher exists only in the desktop layout. The phone layout
+  // returns before it, so loading every project for it there was pure waste
+  // (a couple of hundred rows on each project page).
   useEffect(() => {
-    if (projectId) {
+    if (projectId && !isMobile) {
       loadProjectOptions();
     }
-  }, [projectId]);
+  }, [projectId, isMobile]);
 
   // Sandbox-toggle gate. When the Settings → Developer toggle is OFF and the
   // user navigates to the SYS-TEST project (via direct URL, browser history,

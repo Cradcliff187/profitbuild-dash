@@ -25,7 +25,6 @@ const Dashboard = () => {
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Operational metrics
-  const [activeProjectCount, setActiveProjectCount] = useState(0);
   const [projectStatusCounts, setProjectStatusCounts] = useState<ProjectStatusCount[]>([]);
   
   // Work Order metrics
@@ -70,10 +69,10 @@ const Dashboard = () => {
   // approval counts now refresh on Dashboard mount + manual Refresh button.
 
   const loadDashboardData = async () => {
-    setLoading(true);
+    // Refresh keeps the dashboard on screen (the Refresh button spins instead).
+    // The flag starts true, so the loader still shows on first load (Gotcha #84).
     try {
       await Promise.all([
-        loadActiveProjectCount(),
         loadProjectStatusCounts(),
         loadWorkOrderStatusCounts(),
         loadPendingApprovals(),
@@ -88,25 +87,8 @@ const Dashboard = () => {
     }
   };
 
-  const loadActiveProjectCount = async () => {
-    const { data, error } = await supabase
-      .from('projects')
-      .select('id, status, category')
-      .or(getProjectCategoryOrFilter());
-
-    if (error) {
-      console.error('Error loading active projects:', error);
-      return;
-    }
-
-    // Count active projects: approved + in_progress only
-    // (matches the financial metrics filter for consistency)
-    const activeCount = data?.filter(p =>
-      ['in_progress', 'approved'].includes(p.status)
-    ).length || 0;
-
-    setActiveProjectCount(activeCount);
-  };
+  // (A load of every project used to run here to count the active ones, for a
+  // number the dashboard never showed.)
 
   const loadProjectStatusCounts = async () => {
     const { data, error } = await supabase

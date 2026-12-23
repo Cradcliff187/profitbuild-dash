@@ -3,10 +3,10 @@ import { Plus, Upload, BarChart3, List, Clock, FileDown, Receipt, DollarSign, Re
 import { PageHeader } from "@/components/ui/page-header";
 import { MobilePageWrapper } from "@/components/ui/mobile-page-wrapper";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { useKeepVisitedTabs } from "@/hooks/useKeepVisitedTabs";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MobileTabSelector } from "@/components/ui/mobile-tab-selector";
-import { BrandedLoader } from "@/components/ui/branded-loader";
 import { ExpenseDashboard } from "@/components/ExpenseDashboard";
 import { ExpenseFormSheet } from "@/components/ExpenseFormSheet";
 import { ExpensesList, ExpensesListRef } from "@/components/ExpensesList";
@@ -27,7 +27,7 @@ import { ColumnSelector } from "@/components/ui/column-selector";
 import { MobileResponsiveHeader } from "@/components/ui/mobile-responsive-header";
 import { parseDateOnly } from "@/utils/dateUtils";
 import { isProjectVisibleByCategory } from "@/utils/sandboxPreferences";
-import { invalidateExpenseCaches } from "@/utils/expenseCaches";
+import { EXPENSE_CACHE_KEYS, invalidateExpenseCaches } from "@/utils/expenseCaches";
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useQuickBooksSync } from '@/hooks/useQuickBooksSync';
 import { useUnapprovedExpensesCount } from '@/hooks/useUnapprovedExpensesCount';
@@ -37,11 +37,14 @@ type ViewMode = "overview" | "list" | "invoices" | "import-history";
 
 const VALID_VIEW_MODES: ReadonlyArray<ViewMode> = ["overview", "list", "invoices", "import-history"];
 
+
+// ExpensesList refreshes its own queries; this page has nothing extra to reload.
+const noRefreshNeeded = () => undefined;
+
 const Expenses = () => {
   const navigate = useNavigate();
   const isMobile = useIsMobile();
   const queryClient = useQueryClient();
-  const [estimates, setEstimates] = useState<any[]>([]);
   const [revenues, setRevenues] = useState<ProjectRevenue[]>([]);
   // Tab state is URL-driven via ?tab=. F5, bookmarks, deep-links from
   // notifications, and share-URL all work. Default (overview) is represented
@@ -60,6 +63,9 @@ const Expenses = () => {
       { replace: true }
     );
   };
+  // A tab keeps its search, filters and loaded rows after a look at another
+  // tab: once opened it stays mounted, hidden.
+  const keepTab = useKeepVisitedTabs(viewMode);
   const [selectedExpense, setSelectedExpense] = useState<Expense | undefined>();
   const [selectedRevenue, setSelectedRevenue] = useState<ProjectRevenue | undefined>();
   const [expenseFormOpen, setExpenseFormOpen] = useState(false);
@@ -70,7 +76,6 @@ const Expenses = () => {
     { value: "invoices", label: "Invoices", icon: DollarSign },
     { value: "import-history", label: "Import History", icon: History },
   ];
-  const [loading, setLoading] = useState(true);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showTimesheetModal, setShowTimesheetModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
@@ -254,46 +259,15 @@ const Expenses = () => {
 
   // Load expenses and revenues from Supabase
   useEffect(() => {
-    fetchData();
     fetchRevenues();
   }, []);
 
-  /**
-   * Loads estimates only — expenses are no longer fetched here.
-   *
-   * ExpenseDashboard consumes server-aggregated RPCs (get_expense_category_rollup
-   * + get_expense_dashboard_stats) via useExpenseDashboardData. ExpensesList uses
-   * useExpensesQuery against public.expenses_search. ExpenseExportModal lazy-loads
-   * its own snapshot on open. All three are cache-keyed + invalidated via
-   * invalidateExpenseQueries() below and ExpensesList.refreshAll (Gotcha #27).
-   *
-   * Estimates stay loaded here because ExpenseImportModal still receives them as
-   * a prop for line-item matching.
-   */
-  const fetchData = async () => {
-    try {
-      const estimatesResult = await supabase.from("estimates").select(`
-          *,
-          projects(project_name, client_name),
-          estimate_line_items(
-            id,
-            category,
-            cost_per_unit,
-            total_cost,
-            quantity,
-            description
-          )
-        `);
-
-      if (estimatesResult.error) throw estimatesResult.error;
-      setEstimates(estimatesResult.data || []);
-    } catch (error) {
-      console.error("Error loading estimates:", error);
-      toast.error("Failed to load estimates.");
-    } finally {
-      setLoading(false);
-    }
-  };
+  // This page used to download every estimate with all of its lines here, and
+  // hold the whole screen on a loader until it arrived — for a prop the import
+  // dialog never read. It was downloaded again after every approve, delete and
+  // allocate. Nothing on this page needs it: the dashboard, the list and the
+  // export each load their own data (useExpenseDashboardData, useExpensesQuery,
+  // ExpenseExportModal).
 
   // Fanout invalidation for any expense mutation done on this page (e.g. expense
   // form save here, the bulk allocation sheet). Delegates to the shared helper
@@ -488,12 +462,15 @@ const Expenses = () => {
     }
   };
 
-  if (loading) {
-    return <BrandedLoader message="Loading expenses..." />;
-  }
-
+  // Pull-to-refresh. fetchRevenues only reloads invoices; the expense rows, the totals and the pending badge are TanStack
+  // queries, so without the invalidations a pull on "All Expenses" spun and
+  // reloaded nothing the user was looking at. Awaited so the spinner lasts as
+  // long as the reload; rows stay on screen while they refetch.
   const handleRefresh = async () => {
-    await Promise.all([fetchData(), fetchRevenues()]);
+    await Promise.all([
+      fetchRevenues(),
+      ...EXPENSE_CACHE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+    ]);
   };
 
   return (
@@ -603,11 +580,11 @@ const Expenses = () => {
             )}
           </div>
 
-          <TabsContent value="overview">
+          <TabsContent value="overview" {...keepTab("overview")}>
             <ExpenseDashboard />
           </TabsContent>
 
-          <TabsContent value="list">
+          <TabsContent value="list" {...keepTab("list")}>
             {/* No `expenses` prop — ExpensesList self-fetches via useExpensesQuery
                 (public.expenses_search view, server-side filter + pagination).
                 Fixes the silent row-drop bug caused by the PostgREST 1000-row cap. */}
@@ -615,7 +592,7 @@ const Expenses = () => {
               ref={expensesListRef}
               onEdit={handleEditExpense}
               onDelete={handleDeleteExpense}
-              onRefresh={fetchData}
+              onRefresh={noRefreshNeeded}
               visibleColumns={visibleColumns}
               onVisibleColumnsChange={setVisibleColumns}
               columnOrder={columnOrder}
@@ -623,7 +600,7 @@ const Expenses = () => {
             />
           </TabsContent>
 
-          <TabsContent value="invoices">
+          <TabsContent value="invoices" {...keepTab("invoices")}>
             <RevenuesList
               revenues={revenues}
               onEdit={handleEditRevenue}
@@ -636,7 +613,7 @@ const Expenses = () => {
             />
           </TabsContent>
 
-          <TabsContent value="import-history">
+          <TabsContent value="import-history" {...keepTab("import-history")}>
             <ImportHistory />
           </TabsContent>
         </Tabs>
@@ -652,7 +629,6 @@ const Expenses = () => {
         open={showImportModal}
         onClose={() => setShowImportModal(false)}
         onSuccess={handleImportSuccess}
-        estimates={estimates}
       />
 
       <TimesheetGridView
@@ -690,13 +666,16 @@ const Expenses = () => {
         onOpenChange={setShowBulkAllocate}
         onSuccess={() => {
           invalidateExpenseQueries();
-          fetchData();
         }}
       />
 
       {/* Mobile FAB */}
       {isMobile && viewMode !== "overview" && (
-        <Button
+        <>
+          {/* In-flow room for the floating button, so at the end of the list it
+              does not sit on top of the last row. */}
+          <div className="h-20" aria-hidden="true" />
+          <Button
           variant="default"
           onClick={viewMode === "invoices" ? handleCreateNewRevenue : handleCreateNew}
           size="icon"
@@ -704,6 +683,7 @@ const Expenses = () => {
         >
           <Plus className="h-6 w-6" />
         </Button>
+        </>
       )}
     </MobilePageWrapper>
   );

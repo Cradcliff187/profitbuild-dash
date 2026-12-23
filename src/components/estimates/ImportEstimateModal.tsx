@@ -6,47 +6,63 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Upload, FileSpreadsheet, AlertCircle, CheckCircle2, ArrowLeft, Info } from 'lucide-react';
+import { Upload, FileSpreadsheet, AlertCircle, CheckCircle2, ArrowLeft, Info, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { BrandedLoader } from '@/components/ui/branded-loader';
 import { useDropzone } from 'react-dropzone';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/lib/utils';
 import { importBudgetSheet, convertToEstimateLineItems } from '@/services/estimateImportService';
-import { ImportResult, ImportStep, IMPORT_CATEGORY_DISPLAY, calculateImportedItemCushion } from '@/types/importTypes';
+import { ImportMode, ImportResult, ImportStep, IMPORT_CATEGORY_DISPLAY, LineSection, calculateImportedItemCushion } from '@/types/importTypes';
 import { useInternalLaborRates } from '@/hooks/useCompanySettings';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   onImport: (items: any[]) => void;
+  /**
+   * 'estimate' (default) takes the estimate rows of the budget sheet.
+   * 'change_order' takes the rows under the sheet's "Change Order" label when it has them.
+   */
+  mode?: ImportMode;
 }
 
-export function ImportEstimateModal({ isOpen, onClose, onImport }: Props) {
+const SECTION_NOUN: Record<LineSection, string> = {
+  base: 'Estimate rows',
+  contingency: 'Contingency',
+  change_order: 'Change-order rows',
+  alternate: 'Alternates',
+};
+
+export function ImportEstimateModal({ isOpen, onClose, onImport, mode = 'estimate' }: Props) {
   const [step, setStep] = useState<ImportStep>('upload');
   const [file, setFile] = useState<File | null>(null);
   const [parseResult, setParseResult] = useState<ImportResult | null>(null);
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  // Guardrail: when what was read does not add up to the sheet's own Total Cost, the Import
+  // button stays off until the reader says, in so many words, to import anyway.
+  const [ackMismatch, setAckMismatch] = useState(false);
 
   const { data: laborRates, isLoading: ratesLoading } = useInternalLaborRates();
   const laborBillingRate = laborRates?.billing_rate_per_hour ?? 75;
   const laborActualRate = laborRates?.actual_cost_per_hour ?? 35;
 
-  const onDrop = useCallback(async (acceptedFiles: File[]) => {
-    if (!acceptedFiles.length) return;
-    const uploadedFile = acceptedFiles[0];
+  const runImport = useCallback(async (uploadedFile: File, sheetName: string | null = null) => {
     setFile(uploadedFile);
     setError(null);
+    setAckMismatch(false);
     setIsLoading(true);
 
     try {
       setStep('processing');
-      
+
       const result = await importBudgetSheet(uploadedFile, {
         useLLMEnrichment: false, // Deterministic by default
         laborBillingRate,
         laborActualRate,
+        mode,
+        sheetName,
       });
 
       if (!result.success) {
@@ -56,10 +72,17 @@ export function ImportEstimateModal({ isOpen, onClose, onImport }: Props) {
       setParseResult(result);
       setSelectedIndices(new Set(result.items.map((_, i) => i)));
       setStep('review');
-      
-      toast.success(`Found ${result.items.length} line items`, {
-        description: `${result.metadata.compoundRowsSplit} compound rows split`,
-      });
+
+      const check = result.metadata.sheetCheck;
+      if (check?.status === 'mismatch') {
+        toast.warning("The rows read don't add up to the sheet's Total Cost", {
+          description: 'Review before importing.',
+        });
+      } else {
+        toast.success(`Found ${result.items.length} line items`, {
+          description: `${result.metadata.compoundRowsSplit} compound rows split`,
+        });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to parse file');
       setStep('upload');
@@ -67,7 +90,12 @@ export function ImportEstimateModal({ isOpen, onClose, onImport }: Props) {
     } finally {
       setIsLoading(false);
     }
-  }, [laborBillingRate, laborActualRate]);
+  }, [laborBillingRate, laborActualRate, mode]);
+
+  const onDrop = useCallback(async (acceptedFiles: File[]) => {
+    if (!acceptedFiles.length) return;
+    await runImport(acceptedFiles[0]);
+  }, [runImport]);
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
@@ -107,6 +135,7 @@ export function ImportEstimateModal({ isOpen, onClose, onImport }: Props) {
     setParseResult(null);
     setSelectedIndices(new Set());
     setError(null);
+    setAckMismatch(false);
     onClose();
   };
 
@@ -116,16 +145,36 @@ export function ImportEstimateModal({ isOpen, onClose, onImport }: Props) {
   const totalPrice = selectedItems.reduce((s, i) => s + (i.price || 0), 0);
   const laborCushion = selectedItems.reduce((s, i) => s + calculateImportedItemCushion(i), 0);
 
+  const sheetCheck = parseResult?.metadata.sheetCheck;
+  const excluded = parseResult?.metadata.excluded ?? [];
+  const sheetCandidates = parseResult?.metadata.sheetCandidates ?? [];
+  const readSheetName = parseResult?.metadata.sheetName ?? null;
+  const excludedBySection = (['contingency', 'change_order', 'alternate', 'base'] as LineSection[])
+    .map(section => {
+      const rows = excluded.filter(e => e.section === section);
+      return { section, rows, cost: rows.reduce((a, r) => a + r.cost, 0) };
+    })
+    .filter(g => g.rows.length > 0);
+  const blockedByMismatch = sheetCheck?.status === 'mismatch' && !ackMismatch;
+  // The sheet check, the left-out rows and the routine gap/stop notes have their own lines above.
+  const HANDLED_WARNINGS = ['SKIPPED_EMPTY_ROW', 'SHEET_TOTAL_MISMATCH', 'SHEET_TOTAL_NOT_FOUND', 'ROWS_LEFT_OUT', 'STOP_MARKER_FOUND', 'STOP_BY_STRUCTURE'];
+  // Row-level differences are listed inside the mismatch alert; on any other status they stay in the warnings box.
+  const otherWarnings = (parseResult?.warnings ?? []).filter(
+    w => !HANDLED_WARNINGS.includes(w.code) && !(w.code === 'ROW_TOTAL_DIFFERS' && sheetCheck?.status === 'mismatch')
+  );
+
   return (
     <Dialog open={isOpen} onOpenChange={handleClose}>
       <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileSpreadsheet className="h-5 w-5" />
-            Import Budget Sheet
+            {mode === 'change_order' ? 'Import Change Order from Budget Sheet' : 'Import Budget Sheet'}
           </DialogTitle>
           <DialogDescription>
-            Upload a budget sheet to automatically extract line items
+            {mode === 'change_order'
+              ? "Upload the project workbook or its budget sheet. The change-order rows are read and checked against the sheet's Total Cost."
+              : "Upload the project workbook or its budget sheet. The lines are read and checked against the sheet's Total Cost."}
           </DialogDescription>
         </DialogHeader>
 
@@ -179,18 +228,108 @@ export function ImportEstimateModal({ isOpen, onClose, onImport }: Props) {
                 </div>
               </div>
 
-              {parseResult.warnings.length > 0 && (
+              {/* Which tab was read (workbooks) */}
+              {readSheetName && (
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-muted-foreground">Read from tab:</span>
+                  {sheetCandidates.length > 1 && file ? (
+                    <select
+                      aria-label="Workbook tab to read"
+                      className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                      value={readSheetName}
+                      disabled={isLoading}
+                      onChange={e => runImport(file, e.target.value)}
+                    >
+                      {sheetCandidates.map(name => (
+                        <option key={name} value={name}>{name}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="font-medium">{readSheetName}</span>
+                  )}
+                </div>
+              )}
+
+              {/* Guardrail: the read, proven against the sheet's own Total Cost */}
+              {sheetCheck?.status === 'matched' && (
+                <Alert className="bg-green-50 border-green-200">
+                  <ShieldCheck className="h-4 w-4 text-green-700" />
+                  <AlertDescription className="text-green-900">
+                    <strong>Checks out against the sheet.</strong>{' '}
+                    Every priced row is accounted for: {formatCurrency(sheetCheck.parsedTotalCost)} read,{' '}
+                    {formatCurrency(sheetCheck.sheetTotalCost ?? 0)} Total Cost on the sheet.
+                  </AlertDescription>
+                </Alert>
+              )}
+              {sheetCheck?.status === 'mismatch' && (
+                <Alert variant="destructive">
+                  <ShieldAlert className="h-4 w-4" />
+                  <AlertDescription>
+                    <strong>This does not match the sheet.</strong>{' '}
+                    The rows read add up to {formatCurrency(sheetCheck.parsedTotalCost)}, but the sheet's Total Cost is{' '}
+                    {formatCurrency(sheetCheck.sheetTotalCost ?? 0)} ({formatCurrency(Math.abs(sheetCheck.difference ?? 0))}{' '}
+                    {(sheetCheck.difference ?? 0) > 0 ? 'over' : 'short'}). Fix the sheet or check the tab before importing.
+                    {(sheetCheck.rowIssues?.length ?? 0) > 0 && (
+                      <div className="mt-2">
+                        <div className="font-medium">Look at these rows first:</div>
+                        <ul className="mt-1 list-disc pl-5 text-sm">
+                          {sheetCheck.rowIssues!.slice(0, 8).map(issue => (
+                            <li key={issue.rowIndex}>
+                              Row {issue.rowIndex}, {issue.name}: the Total cell says {formatCurrency(issue.rowTotal)}, but
+                              Labor + Material + Sub add to {formatCurrency(issue.partsCost)}.
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    <label className="mt-3 flex min-h-[44px] cursor-pointer items-center gap-2 text-sm">
+                      <Checkbox checked={ackMismatch} onCheckedChange={v => setAckMismatch(v === true)} />
+                      <span>Import anyway. I know the totals don't match the sheet.</span>
+                    </label>
+                  </AlertDescription>
+                </Alert>
+              )}
+              {(!sheetCheck || sheetCheck.status === 'no_sheet_total') && (
                 <Alert className="bg-amber-50 border-amber-200">
                   <AlertCircle className="h-4 w-4 text-amber-600" />
                   <AlertDescription className="text-amber-800">
-                    <strong>{parseResult.warnings.length} warnings:</strong>
+                    <strong>Not checked.</strong> This sheet has no "Total Cost" to check the import against. Compare the
+                    total below with your sheet before importing.
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              {/* Rows on the sheet that are NOT part of this import */}
+              {excludedBySection.length > 0 && (
+                <Alert className="bg-slate-50 border-slate-200">
+                  <Info className="h-4 w-4 text-slate-600" />
+                  <AlertDescription className="text-slate-800">
+                    <strong>On the sheet, not in this import:</strong>
+                    <ul className="mt-1 list-disc list-inside text-sm">
+                      {excludedBySection.map(g => (
+                        <li key={g.section}>
+                          {SECTION_NOUN[g.section]}: {g.rows.length} row{g.rows.length === 1 ? '' : 's'},{' '}
+                          {formatCurrency(g.cost)}
+                          {g.section === 'contingency' && " (set it in the estimate's contingency field)"}
+                          {g.section === 'change_order' && mode === 'estimate' && ' (import these from the Change Order form)'}
+                          {g.section === 'alternate' && ' (not part of the base price)'}
+                          {g.section === 'base' && mode === 'change_order' && ' (already the estimate)'}
+                        </li>
+                      ))}
+                    </ul>
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              {otherWarnings.length > 0 && (
+                <Alert className="bg-amber-50 border-amber-200">
+                  <AlertCircle className="h-4 w-4 text-amber-600" />
+                  <AlertDescription className="text-amber-800">
+                    <strong>{otherWarnings.length} {otherWarnings.length === 1 ? 'warning' : 'warnings'}:</strong>
                     <ul className="list-disc list-inside mt-1 text-sm max-h-20 overflow-auto">
-                      {parseResult.warnings
-                        .filter(w => w.code !== 'SKIPPED_EMPTY_ROW')
-                        .slice(0, 5)
-                        .map((w, i) => (
-                          <li key={i}>{w.message}</li>
-                        ))}
+                      {otherWarnings.slice(0, 5).map((w, i) => (
+                        <li key={i}>{w.message}</li>
+                      ))}
                     </ul>
                   </AlertDescription>
                 </Alert>
@@ -284,7 +423,7 @@ export function ImportEstimateModal({ isOpen, onClose, onImport }: Props) {
             {step === 'review' ? <><ArrowLeft className="h-4 w-4 mr-2" />Back</> : 'Cancel'}
           </Button>
           {step === 'review' && (
-            <Button onClick={handleImport} disabled={!selectedIndices.size}>
+            <Button onClick={handleImport} disabled={!selectedIndices.size || blockedByMismatch}>
               <CheckCircle2 className="h-4 w-4 mr-2" />Import {selectedIndices.size} Items
             </Button>
           )}

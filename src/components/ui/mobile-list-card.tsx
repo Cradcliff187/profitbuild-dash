@@ -120,10 +120,17 @@ export function MobileListCard({
   const handleCardTap = (e: React.MouseEvent) => {
     // Don't navigate if clicking on interactive elements
     const target = e.target as HTMLElement;
+    const card = e.currentTarget as HTMLElement;
+    // A Radix element (menu trigger, collapsible, checkbox) INSIDE the card.
+    // `closest('[data-state]')` alone walks past the card to any ancestor — and
+    // a tab panel carries `data-state`, so every card inside a tab (Estimates,
+    // a project's quotes, the Documents hub) ignored taps on its body.
+    const radix = target.closest('[data-state]');
+    const radixInsideCard = !!radix && radix !== card && card.contains(radix);
     if (
       target.closest("button") ||
       target.closest('[role="menuitem"]') ||
-      target.closest('[data-state]') || // Radix UI elements
+      radixInsideCard ||
       target.closest('input[type="checkbox"]')
     ) {
       return;
@@ -193,7 +200,7 @@ export function MobileListCard({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="mobile-list-card-action h-8 w-8 flex-shrink-0"
+                  className="mobile-list-card-action relative h-8 w-8 flex-shrink-0 after:absolute after:-inset-1.5 after:content-['']"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <MoreHorizontal className="h-4 w-4" />

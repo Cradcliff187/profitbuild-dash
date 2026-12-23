@@ -15,6 +15,10 @@ import { supabase } from "@/integrations/supabase/client";
 import { formatCurrency } from "@/lib/utils";
 import { format } from "date-fns";
 import type { Estimate } from "@/types/estimate";
+import { useSourceSheets } from "@/hooks/useSourceSheets";
+import { SourceSheetLink } from "@/components/estimates/SourceSheetLink";
+import { useEstimateSends } from "@/hooks/useEstimateSends";
+import { EstimateSentLine } from "@/components/estimates/EstimateSentLine";
 import type { Quote } from "@/types/quote";
 
 interface ProjectEstimatesViewProps {
@@ -42,6 +46,9 @@ export const ProjectEstimatesView = ({ projectId, estimates, quotes, onRefresh }
     estimates.sort((a, b) => b.version_number - a.version_number)[0];
 
   const hasMultipleEstimates = estimates.length > 1;
+  // Where each estimate came from (the budget sheet it was read from), when it has a source.
+  const { data: sourceSheets } = useSourceSheets("estimates", estimates.map((e) => e.id));
+  const { data: estimateSends } = useEstimateSends(estimates.map((e) => e.id));
 
   const handleCreateNewVersion = () => {
     if (!currentEstimate) return;
@@ -161,6 +168,8 @@ export const ProjectEstimatesView = ({ projectId, estimates, quotes, onRefresh }
                       </>
                     )}
                   </div>
+                  <SourceSheetLink source={sourceSheets?.[currentEstimate.id]} className="mt-1" />
+                  <EstimateSentLine sends={estimateSends?.[currentEstimate.id]} expected={!!estimateSends && !!sourceSheets?.[currentEstimate.id]} className="mt-1" />
                 </CardHeader>
               </Card>
 
@@ -232,6 +241,8 @@ export const ProjectEstimatesView = ({ projectId, estimates, quotes, onRefresh }
                             </span>
                           )}
                         </div>
+                        <SourceSheetLink source={sourceSheets?.[estimate.id]} className="mt-1" />
+                        <EstimateSentLine sends={estimateSends?.[estimate.id]} expected={!!estimateSends && !!sourceSheets?.[estimate.id]} className="mt-1" />
                       </div>
                       <Button size="xs" variant="ghost">
                         View

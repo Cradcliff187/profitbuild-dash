@@ -15,13 +15,18 @@ import { getVideoDuration } from '@/utils/videoUtils';
 import { isWebPlatform } from '@/utils/platform';
 import { convertMovToM4a } from '@/utils/movToM4a';
 import { toast } from 'sonner';
+import { useBusyKeys } from '@/hooks/useBusyAction';
 
 export default function BidVideoCapture() {
   const { id: bidId } = useParams<{ id: string }>();
   const navigate = useNavigate();
 
   const { startRecording, isRecording } = useVideoCapture();
-  const { upload, isUploading, progress } = useBidMediaUpload();
+  const { uploadWithOutcome, isUploading, progress } = useBidMediaUpload();
+  // A second tap can land before the upload hook reports it is busy (the file
+  // is read first), so the buttons are guarded here, synchronously.
+  const uploadBusy = useBusyKeys();
+  const uploadStarting = uploadBusy.anyBusy();
   const { transcribe } = useAudioTranscription();
   const metadata = useCaptureMetadata();
   const captions = useCaptionFlow();
@@ -131,7 +136,7 @@ export default function BidVideoCapture() {
       const duration = await getVideoDuration(file);
       const meta = metadata.getMetadataForUpload();
 
-      await upload({
+      const result = await uploadWithOutcome({
         bid_id: bidId,
         file,
         caption: captions.pendingCaption || undefined,
@@ -145,7 +150,17 @@ export default function BidVideoCapture() {
         upload_source: meta.uploadSource,
       });
 
-      toast.success('Video uploaded');
+      // A failed upload used to say "Video uploaded" and throw the video away.
+      // Keep it on screen so it can be sent again.
+      if (result.outcome === 'failed') {
+        console.error('Upload failed:', result.error);
+        toast.error('Video did not upload', {
+          description: 'It is still here. Check your connection and tap Upload again.',
+        });
+        return;
+      }
+      // Offline: the hook has already said it is queued to send later.
+      if (result.outcome === 'uploaded') toast.success('Video uploaded');
 
       setCapturedVideo(null);
       captions.setPendingCaption('');
@@ -331,19 +346,19 @@ export default function BidVideoCapture() {
                 <Button
                   variant="outline"
                   onClick={handleDiscard}
-                  disabled={isUploading || isAutoTranscribing}
+                  disabled={uploadStarting || isUploading || isAutoTranscribing}
                   className="flex-1"
                 >
                   <X className="h-4 w-4 mr-2" />
                   Discard
                 </Button>
                 <Button
-                  onClick={handleUploadAndContinue}
-                  disabled={isUploading || isAutoTranscribing}
+                  onClick={() => uploadBusy.run('upload', handleUploadAndContinue)}
+                  disabled={uploadStarting || isUploading || isAutoTranscribing}
                   className="flex-1"
                 >
                   <Check className="h-4 w-4 mr-2" />
-                  {isUploading ? 'Uploading...' : 'Upload & Continue'}
+                  {uploadStarting || isUploading ? 'Uploading...' : 'Upload & Continue'}
                 </Button>
               </div>
             </div>

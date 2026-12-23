@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/sonner";
+import { AppUpdatePrompt } from "@/components/AppUpdatePrompt";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import ErrorBoundary from "@/components/ui/error-boundary";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -110,6 +111,7 @@ const App = () => (
         <Toaster />
         <OfflineIndicator />
         <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <AppUpdatePrompt />
           <ErrorBoundary>
             <div className="min-h-screen bg-background w-full overflow-x-hidden">
               <Routes>
@@ -168,7 +170,13 @@ const App = () => (
                   <Route path="branch-bids/:id/capture" element={<LegacyBidRedirect suffix="/capture" />} />
                   <Route path="branch-bids/:id/capture-video" element={<LegacyBidRedirect suffix="/capture-video" />} />
                   
+                  {/* One page on four addresses (same pattern as Quotes below): the
+                      view is derived from the address, so opening an estimate is a
+                      real page change and Back returns to the list. */}
                   <Route path="estimates" element={<LazyRoute component={Estimates} />} />
+                  <Route path="estimates/new" element={<LazyRoute component={Estimates} />} />
+                  <Route path="estimates/:estimateId" element={<LazyRoute component={Estimates} />} />
+                  <Route path="estimates/:estimateId/edit" element={<LazyRoute component={Estimates} />} />
                   <Route path="quotes" element={<LazyRoute component={Quotes} />} />
                   <Route path="quotes/new" element={<LazyRoute component={Quotes} />} />
                   <Route path="quotes/:id" element={<LazyRoute component={Quotes} />} />

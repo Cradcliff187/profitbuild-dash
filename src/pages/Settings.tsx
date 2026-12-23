@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
-import { Settings as SettingsIcon, User, Bell, Shield, Database, Hash, RefreshCw, Code2, Building2, Palette, DollarSign, Wallet, AlertTriangle, CheckCircle2, GitCommit, Flag, type LucideIcon } from "lucide-react";
+import { Settings as SettingsIcon, User, Bell, Shield, Database, Hash, RefreshCw, Code2, Building2, Palette, DollarSign, Wallet, AlertTriangle, CheckCircle2, GitCommit, Flag, Loader2, Download, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 import { MobilePageWrapper } from "@/components/ui/mobile-page-wrapper";
@@ -27,6 +27,8 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useRoles } from "@/contexts/RoleContext";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { useAppUpdate } from "@/hooks/useAppUpdate";
+import { applyUpdate, checkForUpdate, setUpdateCardOnScreen } from "@/utils/appUpdate";
 
 const Settings = () => {
   const navigate = useNavigate();
@@ -56,17 +58,12 @@ const Settings = () => {
   const [nextNumberInput, setNextNumberInput] = useState<string>("");
   const [loadingCounter, setLoadingCounter] = useState(false);
 
-  // App updates state
-  const [checkingUpdates, setCheckingUpdates] = useState(false);
-  const [lastUpdateCheck, setLastUpdateCheck] = useState<Date | null>(null);
-  // Deploy-status indicator. The version chain is: vite.config.ts emits a
-  // string into both __APP_VERSION__ (baked into JS) and /version.json (file
-  // on disk). The deployedBuildTime here comes from /version.json — when it's
-  // significantly older than the latest commit on main, a publish is pending
-  // (Lovable does NOT auto-deploy on push for this project — every release
-  // requires a manual Publish click in the Lovable editor).
-  const [deployedBuildTime, setDeployedBuildTime] = useState<string | null>(null);
-  const [deployedVersion, setDeployedVersion] = useState<string | null>(null);
+  // App updates. The state lives in src/utils/appUpdate.ts and is shared with
+  // the one update prompt, so this card and the prompt can never disagree.
+  const update = useAppUpdate();
+  const updateRowRef = useRef<HTMLDivElement | null>(null);
+  // Admin only: the newest commit on main, to show "merged but not published".
+  // Lovable does not publish on push; every release is a manual Publish click.
   const [latestCommit, setLatestCommit] = useState<{
     sha: string;
     date: string;
@@ -87,12 +84,15 @@ const Settings = () => {
     if (isAdmin) {
       fetchProjectNumbering();
     }
-    // Surface deploy state so users can see at a glance whether the latest
-    // merge has actually been published. Failures degrade silently — the
-    // indicator just doesn't render. No blocking toasts; the existing
-    // "Check for Updates" button is still the explicit user-driven path.
-    fetchDeployStatus();
-  }, [user, isAdmin]);
+    // Ask once on opening Settings, quietly, so the App Updates card is already
+    // right when someone scrolls to it.
+    void checkForUpdate({ force: true });
+    if (isAdmin) fetchLatestCommit();
+    // Keyed on the user's id, not the user object: the object is new every time
+    // the app comes back to the front, and re-running this re-seeds the profile
+    // fields — wiping whatever was being typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, isAdmin]);
 
   const fetchProfileData = async () => {
     if (!user) return;
@@ -222,73 +222,28 @@ const Settings = () => {
     }
   };
 
-  // Pulls the deploy-status info shown in the App Updates card:
-  //   - /version.json from production (what's deployed right now)
-  //   - latest commit on main from GitHub's public commits API (what should be deployed)
-  // No auth needed — repo is public. CORS is allowed by GitHub for this endpoint.
-  // Both fetches degrade silently on failure; the indicator just doesn't render.
-  // Returns the fetched values so callers can act on them without waiting for
-  // React state to settle (handleCheckForUpdates needs sync access).
-  const fetchDeployStatus = async (): Promise<{
-    deployedBuildTime: string | null;
-    deployedVersion: string | null;
-    latestCommitDate: string | null;
-  }> => {
-    let nextBuildTime: string | null = null;
-    let nextVersion: string | null = null;
-    let nextCommitDate: string | null = null;
-    try {
-      const versionRes = await fetch(`/version.json?t=${Date.now()}`, { cache: "no-store" });
-      if (versionRes.ok) {
-        const { version, buildTime } = await versionRes.json();
-        nextVersion = version ?? null;
-        nextBuildTime = buildTime ?? null;
-        setDeployedVersion(nextVersion);
-        setDeployedBuildTime(nextBuildTime);
-      }
-    } catch {
-      // Network or parse error — leave indicator hidden
-    }
+  // Admin only. The newest commit on main, from GitHub's public commits API.
+  // Fails quietly (rate limit, offline): the deploy line just does not render.
+  const fetchLatestCommit = async () => {
     try {
       const commitRes = await fetch(
         "https://api.github.com/repos/Cradcliff187/profitbuild-dash/commits/main",
         { headers: { Accept: "application/vnd.github+json" } }
       );
-      if (commitRes.ok) {
-        const data = await commitRes.json();
-        nextCommitDate = data.commit?.committer?.date ?? data.commit?.author?.date ?? "";
-        setLatestCommit({
-          sha: data.sha?.slice(0, 7) ?? "",
-          date: nextCommitDate ?? "",
-          message: (data.commit?.message ?? "").split("\n")[0],
-        });
-      }
+      if (!commitRes.ok) return;
+      const data = await commitRes.json();
+      setLatestCommit({
+        sha: data.sha?.slice(0, 7) ?? "",
+        date: data.commit?.committer?.date ?? data.commit?.author?.date ?? "",
+        message: (data.commit?.message ?? "").split("\n")[0],
+      });
     } catch {
-      // GitHub API rate-limited or offline — leave indicator partial
+      // leave the line out
     }
-    return {
-      deployedBuildTime: nextBuildTime,
-      deployedVersion: nextVersion,
-      latestCommitDate: nextCommitDate,
-    };
   };
 
-  // Same threshold as the visual deploy-status card (getDeployStatus). Using
-  // the raw timestamps avoids depending on React state that fetchDeployStatus
-  // has just set asynchronously.
-  const isPublishPending = (
-    buildTime: string | null,
-    commitDate: string | null,
-  ): boolean => {
-    if (!buildTime || !commitDate) return false;
-    const deployTs = new Date(buildTime).getTime();
-    const commitTs = new Date(commitDate).getTime();
-    if (Number.isNaN(deployTs) || Number.isNaN(commitTs)) return false;
-    return commitTs - deployTs > 5 * 60 * 1000;
-  };
-
-  // Format an ISO timestamp as "5 minutes ago" / "2 hours ago" / "3 days ago"
-  // — falls back to a locale string for anything older than a week.
+  // Format an ISO timestamp as "5 min ago" / "2 hr ago" / "3 days ago";
+  // a plain date for anything older than a week.
   const formatRelativeTime = (iso: string | null): string => {
     if (!iso) return "unknown";
     const then = new Date(iso).getTime();
@@ -302,111 +257,40 @@ const Settings = () => {
     return new Date(iso).toLocaleDateString();
   };
 
-  // Publish-pending heuristic: latest commit on main is newer than the
-  // deployed buildTime by more than 5 minutes. The 5-min buffer absorbs
-  // the natural lag between merge and Lovable build completion (~2 min in
-  // practice) without flagging healthy deploys as stale.
-  //
-  // Returns one of:
-  //   'pending'  — main has a commit newer than deploy + 5min buffer
-  //   'in-sync'  — both timestamps known and aligned
-  //   'unknown'  — at least one fetch failed (dev mode, network blip, etc.)
-  // We render different copy for each so the user never sees a misleading
-  // "In sync" when we couldn't actually verify it.
+  // Publish pending: the newest commit on main is more than 5 minutes newer
+  // than the live build. The 5 minutes cover the gap between a merge and the
+  // end of a Lovable build without flagging a healthy deploy.
+  //   'pending'  main has a commit the live build does not
+  //   'in-sync'  both times known and in step
+  //   'unknown'  one of the two could not be read (dev, offline, rate limit)
   const getDeployStatus = (): "pending" | "in-sync" | "unknown" => {
-    if (!deployedBuildTime || !latestCommit?.date) return "unknown";
-    const deployTs = new Date(deployedBuildTime).getTime();
+    if (!update.latestBuildTime || !latestCommit?.date) return "unknown";
+    const deployTs = new Date(update.latestBuildTime).getTime();
     const commitTs = new Date(latestCommit.date).getTime();
     if (Number.isNaN(deployTs) || Number.isNaN(commitTs)) return "unknown";
     return commitTs - deployTs > 5 * 60 * 1000 ? "pending" : "in-sync";
   };
 
-  // Bypasses the SW byte-comparison heuristic by fetching /version.json with
-  // cache: 'no-store' and string-comparing to the version baked into the
-  // running JS. When versions differ the user gets a Force Update CTA that
-  // unregisters every SW, deletes every cache, and hard-reloads — guaranteed
-  // to land on the new version even if iOS has the old SW stuck in waiting
-  // or the SW lifecycle is otherwise unhealthy.
-  const forceUpdate = async () => {
-    try {
-      if ('serviceWorker' in navigator) {
-        const registrations = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(registrations.map((r) => r.unregister()));
-      }
-      if ('caches' in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys.map((k) => caches.delete(k)));
-      }
-    } catch (error) {
-      console.error('Force update cleanup failed:', error);
-    }
-    // Hard reload — bypasses any remaining in-memory caches.
-    window.location.reload();
+  const handleCheckForUpdates = () => {
+    void checkForUpdate({ manual: true });
+    if (isAdmin) fetchLatestCommit();
   };
 
-  const handleCheckForUpdates = async () => {
-    setCheckingUpdates(true);
-    try {
-      const response = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
-      setLastUpdateCheck(new Date());
-
-      if (!response.ok) {
-        toast.error('Could not check for updates', {
-          description: `Server returned ${response.status}.`,
-        });
-        return;
-      }
-
-      const { version: deployedVersion, buildTime } = await response.json();
-      const currentVersion = __APP_VERSION__;
-      setDeployedVersion(deployedVersion ?? null);
-      setDeployedBuildTime(buildTime ?? null);
-
-      if (deployedVersion && deployedVersion !== currentVersion) {
-        toast('Update Available', {
-          description: `${currentVersion} → ${deployedVersion}`,
-          action: { label: 'Update Now', onClick: forceUpdate },
-          duration: Infinity,
-          dismissible: true,
-        });
-
-        // Also kick the normal SW flow so the in-app "Update Available" toast
-        // from main.tsx can fire on its own once the new SW finishes installing.
-        if ('serviceWorker' in navigator) {
-          const registration = await navigator.serviceWorker.getRegistration();
-          registration?.update().catch(() => {});
-        }
-
-        // Refresh the publish-pending indicator in the background; UI state has
-        // already been driven by the toast above.
-        fetchDeployStatus();
-      } else {
-        // Up-to-date with the deployed build — but the deployed build itself
-        // may be behind main. Await fetchDeployStatus so the toast can reflect
-        // pending-publish state instead of a misleading flat "you're up to date"
-        // while the card right above it shows "Publish pending".
-        const { deployedBuildTime: nextBuildTime, latestCommitDate } = await fetchDeployStatus();
-        if (isPublishPending(nextBuildTime ?? buildTime ?? null, latestCommitDate)) {
-          toast('Up to date with the deployed build', {
-            description:
-              'A newer commit is on main but has not been published yet. Open Lovable and click Publish to deploy.',
-            duration: 8000,
-          });
-        } else {
-          toast.success("You're up to date", {
-            description: `Running ${currentVersion}`,
-          });
-        }
-      }
-    } catch (error) {
-      console.error('Update check failed:', error);
-      toast.error('Failed to check for updates', {
-        description: 'Network error. Check your connection and try again.',
-      });
-    } finally {
-      setCheckingUpdates(false);
-    }
-  };
+  // While the card's button is on screen the floating prompt stays away: one
+  // update button at a time.
+  useEffect(() => {
+    const row = updateRowRef.current;
+    if (!row || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setUpdateCardOnScreen(entry.isIntersecting),
+      { threshold: 0.6 }
+    );
+    observer.observe(row);
+    return () => {
+      observer.disconnect();
+      setUpdateCardOnScreen(false);
+    };
+  }, [loading]);
 
   // R4 — Section nav. Settings is 11 cards on a single scroll; this lets
   // admins jump directly to the section they came for instead of scrolling
@@ -757,38 +641,97 @@ const Settings = () => {
               <RefreshCw className="h-5 w-5" />
               <span>App Updates</span>
             </CardTitle>
-            <CardDescription>Check for and install application updates</CardDescription>
+            <CardDescription>
+              RCG Work looks for a new version each time you open it. You can also check here.
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="space-y-1">
-                <p className="text-sm font-medium">Current Version</p>
-                <p className="text-xs text-muted-foreground">
-                  v{__APP_VERSION__}
-                </p>
-              </div>
-              <Button
-                variant="outline"
-                onClick={handleCheckForUpdates}
-                disabled={checkingUpdates}
-              >
-                <RefreshCw className={`h-4 w-4 mr-2 ${checkingUpdates ? 'animate-spin' : ''}`} />
-                {checkingUpdates ? 'Checking...' : 'Check for Updates'}
-              </Button>
-            </div>
+            {(() => {
+              const updating = update.phase === "updating";
+              const checking = update.phase === "checking";
+              const available = update.phase === "available";
+              const failed = available && update.lastAttemptFailed;
+
+              let title = `Version ${update.currentVersion}`;
+              let detail: string | null = null;
+              if (updating) {
+                title = "Updating RCG Work";
+                detail = "The app will reload in a moment.";
+              } else if (failed) {
+                title = "The update did not finish";
+                detail = "Close RCG Work completely and open it again, or tap Try again.";
+              } else if (available) {
+                title = "A new version is ready";
+                detail = update.latestVersion
+                  ? `New: ${update.latestVersion}. This device: ${update.currentVersion}.`
+                  : `This device: ${update.currentVersion}.`;
+              } else if (checking) {
+                title = "Checking for a new version";
+                detail = `This device: ${update.currentVersion}.`;
+              } else if (update.phase === "current") {
+                title = "You're on the latest version";
+                detail = `Version ${update.currentVersion}${
+                  update.checkedAt ? ` · Checked ${new Date(update.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""
+                }`;
+              } else if (update.phase === "check-failed") {
+                title = "Couldn't check for a new version";
+                detail = "Check your connection and try again.";
+              }
+
+              return (
+                <div
+                  ref={updateRowRef}
+                  data-testid="app-update-row"
+                  data-update-phase={update.phase}
+                  data-current-version={update.currentVersion}
+                  className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex min-w-0 items-start gap-2">
+                    {update.phase === "current" && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" />}
+                    {failed && <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />}
+                    {available && !failed && <Download className="mt-0.5 h-4 w-4 shrink-0 text-primary" />}
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-sm font-medium" aria-live="polite">{title}</p>
+                      {detail && <p className="text-xs text-muted-foreground break-words">{detail}</p>}
+                    </div>
+                  </div>
+                  {available || updating ? (
+                    <Button
+                      className="min-h-[44px] w-full shrink-0 sm:w-auto"
+                      onClick={() => void applyUpdate({ fromScratch: failed })}
+                      disabled={updating}
+                    >
+                      {updating ? (
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      ) : (
+                        <Download className="h-4 w-4 mr-2" />
+                      )}
+                      {updating ? "Updating..." : failed ? "Try again" : "Update now"}
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      className="min-h-[44px] w-full shrink-0 sm:w-auto"
+                      onClick={handleCheckForUpdates}
+                      disabled={checking}
+                    >
+                      <RefreshCw className={`h-4 w-4 mr-2 ${checking ? "animate-spin" : ""}`} />
+                      {checking ? "Checking..." : "Check for updates"}
+                    </Button>
+                  )}
+                </div>
+              );
+            })()}
 
             {/*
-              Deploy status: shows what's deployed vs what's on main. Lovable
-              does NOT auto-deploy on push for this project — every release
-              requires a manual Publish click. The amber indicator makes the
-              "merged but not published" state visible instead of invisible.
-              In dev (no /version.json) or on network failure, status falls
-              back to "Unknown" rather than misleading "In sync".
+              Admin only: what is live against what is on main. Lovable does
+              not publish on push, so "merged but not published" is a normal
+              state and worth seeing. Crews have no use for it.
             */}
-            {(deployedBuildTime || latestCommit) && (() => {
+            {isAdmin && (update.latestBuildTime || latestCommit) && (() => {
               const status = getDeployStatus();
               return (
-                <div className="rounded-md border bg-muted/30 p-3 space-y-2">
+                <div className="rounded-md border bg-muted/30 p-3 space-y-2" data-testid="deploy-status">
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1 min-w-0 flex-1">
                       <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
@@ -820,10 +763,10 @@ const Settings = () => {
                     </div>
                   </div>
                   <div className="text-xs space-y-1 text-muted-foreground">
-                    {deployedVersion && deployedBuildTime && (
+                    {update.latestVersion && update.latestBuildTime && (
                       <p>
-                        <span className="font-medium text-foreground">Deployed:</span>{" "}
-                        {deployedVersion} · {formatRelativeTime(deployedBuildTime)}
+                        <span className="font-medium text-foreground">Live:</span>{" "}
+                        {update.latestVersion} · {formatRelativeTime(update.latestBuildTime)}
                       </p>
                     )}
                     {latestCommit && (
@@ -842,8 +785,9 @@ const Settings = () => {
                     )}
                     {status === "pending" && (
                       <p className="text-amber-700 dark:text-amber-400 pt-1 border-t border-amber-500/20">
-                        Code is on <code className="text-xs">main</code> but not yet live.
-                        Open Lovable and click <strong>Publish</strong> to deploy.
+                        Code is on <code className="text-xs">main</code> but not live yet.
+                        Open Lovable and click <strong>Publish</strong>. A publish takes a
+                        few minutes to show up here.
                       </p>
                     )}
                   </div>
@@ -851,47 +795,38 @@ const Settings = () => {
               );
             })()}
 
-            {lastUpdateCheck && (
-              <p className="text-xs text-muted-foreground">
-                Last checked: {lastUpdateCheck.toLocaleTimeString()}
-              </p>
-            )}
-
             {/*
-              Always-visible escape hatch. The version-check above can falsely
-              report "up to date" when the PWA's service worker is serving a
-              stale /version.json (iOS PWA stuck-cache class — see Gotcha #46).
-              In that state both __APP_VERSION__ and the fetched version match,
-              the "Update Available" toast never fires, and the user has no way
-              to escape from inside the app. This button bypasses the version
-              check entirely: unregisters every SW, deletes every Cache Storage
-              cache, and hard-reloads. Behind a confirm() so it's not tapped
-              accidentally — clears in-progress form state on reload.
+              The way out when the check above is wrong: it can say "latest"
+              while this device is still showing an old screen. This skips the
+              check, removes the app's saved files from the device and loads
+              everything again. The native confirm is deliberate (Gotcha #73):
+              it cannot be tapped by accident, and a reload loses unsaved work.
             */}
             <div className="rounded-md border border-dashed p-3 space-y-2">
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                Stuck on an old version?
+                Still seeing an old version?
               </p>
               <p className="text-xs text-muted-foreground">
-                Use this if the version above doesn't match what's been deployed.
-                Unregisters the service worker, clears all caches, and reloads.
+                This removes the app's saved files from this device and loads it again.
+                Nothing in your account changes.
               </p>
               <Button
                 variant="outline"
                 size="sm"
-                className="w-full sm:w-auto"
+                className="min-h-[40px] w-full whitespace-normal sm:w-auto"
+                disabled={update.phase === "updating"}
                 onClick={() => {
                   if (
                     window.confirm(
-                      'This will clear the cached app and reload. Any unsaved work will be lost. Continue?'
+                      'This clears the saved copy of the app on this device and reloads it. Any unsaved work will be lost. Continue?'
                     )
                   ) {
-                    forceUpdate();
+                    void applyUpdate({ fromScratch: true });
                   }
                 }}
               >
                 <RefreshCw className="h-4 w-4 mr-2" />
-                Force update (clear cache &amp; reload)
+                Clear saved files and reload
               </Button>
             </div>
           </CardContent>

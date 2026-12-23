@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { getProjectCategoryOrFilter } from '@/utils/sandboxPreferences';
@@ -36,6 +36,8 @@ export const receiptQueryKeys = {
   list: (loadAll: boolean) => [...receiptQueryKeys.all, 'list', loadAll ? 'all' : 'windowed'] as const,
   count: () => [...receiptQueryKeys.all, 'count'] as const,
   stats: () => [...receiptQueryKeys.all, 'stats'] as const,
+  /** Receipts waiting for approval (the tab badge). Under `all`, so every receipt action refreshes it. */
+  pendingCount: () => [...receiptQueryKeys.all, 'pending-count'] as const,
   payees: () => ['receipt-payees'] as const,
   projects: () => ['receipt-projects'] as const,
 };
@@ -75,7 +77,7 @@ export const useReceiptsData = () => {
     isLoading: receiptsLoading,
   } = useQuery({
     queryKey: receiptQueryKeys.list(loadAll),
-    staleTime: 1000 * 60 * 2, // 2 minutes — realtime subscription still invalidates on actual changes
+    staleTime: 1000 * 60 * 2, // 2 minutes; every action on the screen invalidates it at once
     queryFn: async (): Promise<UnifiedReceipt[]> => {
       let query = supabase
         .from('receipts')
@@ -198,29 +200,11 @@ export const useReceiptsData = () => {
     staleTime: 1000 * 60 * 30,
   });
 
-  const realtimeDebounceRef = useRef<NodeJS.Timeout>();
-
-  useEffect(() => {
-    const channel = supabase
-      .channel('receipts-realtime-updates')
-      .on('postgres_changes', {
-        event: '*',
-        schema: 'public',
-        table: 'receipts',
-      }, () => {
-        // Debounce to batch rapid changes (e.g. bulk approve of N receipts → 1 refetch)
-        clearTimeout(realtimeDebounceRef.current);
-        realtimeDebounceRef.current = setTimeout(() => {
-          queryClient.invalidateQueries({ queryKey: receiptQueryKeys.all });
-        }, 500);
-      })
-      .subscribe();
-
-    return () => {
-      clearTimeout(realtimeDebounceRef.current);
-      supabase.removeChannel(channel);
-    };
-  }, [queryClient]);
+  // No live (realtime) listener on the receipts table: it re-read the whole
+  // list whenever anyone changed any receipt (Gotcha #94b). The list is
+  // refreshed by `loadReceipts()` after every action on this screen, when the
+  // page is shown again after two minutes (TanStack's refetch on return), and
+  // by the page's own refresh-on-return.
 
   // Stats come from a server-side RPC against the FULL receipts table, not the
   // 90-day windowed `allReceipts` slice. Without this, admin tiles like

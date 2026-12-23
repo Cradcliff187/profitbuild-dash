@@ -69,8 +69,10 @@ export const ReceiptsList = ({ hideAddFab = false }: ReceiptsListProps = {}) => 
     queryFn: async (): Promise<ReceiptData[]> => {
       const { data, error } = await supabase
         .from('receipts')
+        // Only the columns this list shows. `*` also pulled the scan result
+        // (a large JSON blob) for up to 1,000 receipts on every visit.
         .select(`
-          *,
+          id, image_url, amount, payee_id, project_id, description, captured_at,
           payees:payee_id (payee_name),
           projects:project_id (project_number, project_name)
         `)

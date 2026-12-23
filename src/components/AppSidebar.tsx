@@ -92,7 +92,9 @@ export function AppSidebar() {
   const { unreadCount: mentionCount } = useUnreadMentions();
   // Plain TanStack queries (no realtime, no getUser) — safe on the post-login
   // path per Gotcha #53. Gate the Crew Dispatch (PR 2a) and Today (PR 3) items.
-  const { enabled: crewDispatchEnabled } = useDbFeatureFlag("crew_dispatch_board");
+  // Only admins and managers are ever shown the Crew Dispatch entry, so only
+  // they ask for its flag (a field worker's phone saved two requests a load).
+  const { enabled: crewDispatchEnabled } = useDbFeatureFlag("crew_dispatch_board", { ask: isAdmin || isManager });
   const { enabled: fieldHomeEnabled } = useDbFeatureFlag("field_worker_v2");
 
   const collapsed = state === "collapsed";

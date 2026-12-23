@@ -81,7 +81,7 @@ export function NoteComposer({
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const { addNote, uploadAttachment } = useProjectNotes(projectId);
+  const { addNoteAsync, uploadAttachment } = useProjectNotes(projectId, { loadNotes: false });
   const { data: mentionableUsers } = useMentionableUsers();
   const { capturePhoto, isCapturing: isCapturingPhoto } = useCameraCapture();
   const { startRecording, isRecording: isCapturingVideo } = useVideoCapture();
@@ -180,13 +180,21 @@ export function NoteComposer({
         attachmentUrl = uploaded;
       }
 
-      addNote({
-        text: finalText,
-        attachmentUrl,
-        attachmentType: attachment?.type,
-        attachmentName: attachment?.fileName,
-        mentionedUserIds: mentionedUserIds.length > 0 ? mentionedUserIds : undefined,
-      });
+      // Wait for the save. Clearing the text and closing the sheet before the
+      // result was known meant a failed save (weak signal) lost the typed or
+      // dictated note. On failure the mutation has already told the user;
+      // keep everything where it is so they can tap Send again.
+      try {
+        await addNoteAsync({
+          text: finalText,
+          attachmentUrl,
+          attachmentType: attachment?.type,
+          attachmentName: attachment?.fileName,
+          mentionedUserIds: mentionedUserIds.length > 0 ? mentionedUserIds : undefined,
+        });
+      } catch {
+        return;
+      }
 
       resetState();
       onSubmitted?.();
@@ -219,7 +227,7 @@ export function NoteComposer({
           <Button
             variant="destructive"
             size="sm"
-            className="absolute top-1 right-1 h-6 w-6 p-0"
+            className="absolute top-1 right-1 h-6 w-6 p-0 after:absolute after:-inset-2.5 after:content-['']"
             onClick={() => setAttachment(null)}
             aria-label="Remove attachment"
           >

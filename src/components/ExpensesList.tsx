@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { useHistoryState } from "@/hooks/useHistoryState";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
@@ -39,6 +40,7 @@ import {
 } from "lucide-react";
 import { ExpenseBulkActions } from "./ExpenseBulkActions";
 import { ReassignExpenseProjectDialog } from "./ReassignExpenseProjectDialog";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ExpenseSplitDialog } from "./ExpenseSplitDialog";
 import { ExpenseAllocationSheet } from "./ExpenseAllocationSheet";
 import { ReceiptLinkModal } from "./expenses/ReceiptLinkModal";
@@ -131,17 +133,19 @@ export const ExpensesList = React.forwardRef<ExpensesListRef, ExpensesListProps>
     const navigate = useNavigate();
     const queryClient = useQueryClient();
     const isMobile = useIsMobile();
-    const [pageSize, setPageSize] = useState(initialPageSize);
-    const [searchTerm, setSearchTerm] = useState("");
-    const [filterCategories, setFilterCategories] = useState<string[]>([]);
-    const [filterTransactionTypes, setFilterTransactionTypes] = useState<string[]>([]);
-    const [filterProjects, setFilterProjects] = useState<string[]>([]);
-    const [filterMatchStatuses, setFilterMatchStatuses] = useState<string[]>([]);
-    const [filterApprovalStatuses, setFilterApprovalStatuses] = useState<string[]>([]);
-    const [filterSplitStatuses, setFilterSplitStatuses] = useState<string[]>([]);
-    const [filterPayees, setFilterPayees] = useState<string[]>([]);
-    const [filterPayeeTypes, setFilterPayeeTypes] = useState<string[]>([]);
-    const [filterPeriod, setFilterPeriod] = useState<TimePeriodValue>(ALL_TIME_PERIOD);
+    // Search, filters, period, sort and expanded rows are remembered per history
+    // entry, so Back to this list (from a project, say) finds it as it was left.
+    const [pageSize, setPageSize] = useHistoryState('expenses.pageSize', initialPageSize);
+    const [searchTerm, setSearchTerm] = useHistoryState('expenses.search', "");
+    const [filterCategories, setFilterCategories] = useHistoryState<string[]>('expenses.filterCategories', () => []);
+    const [filterTransactionTypes, setFilterTransactionTypes] = useHistoryState<string[]>('expenses.filterTransactionTypes', () => []);
+    const [filterProjects, setFilterProjects] = useHistoryState<string[]>('expenses.filterProjects', () => []);
+    const [filterMatchStatuses, setFilterMatchStatuses] = useHistoryState<string[]>('expenses.filterMatchStatuses', () => []);
+    const [filterApprovalStatuses, setFilterApprovalStatuses] = useHistoryState<string[]>('expenses.filterApprovalStatuses', () => []);
+    const [filterSplitStatuses, setFilterSplitStatuses] = useHistoryState<string[]>('expenses.filterSplitStatuses', () => []);
+    const [filterPayees, setFilterPayees] = useHistoryState<string[]>('expenses.filterPayees', () => []);
+    const [filterPayeeTypes, setFilterPayeeTypes] = useHistoryState<string[]>('expenses.filterPayeeTypes', () => []);
+    const [filterPeriod, setFilterPeriod] = useHistoryState<TimePeriodValue>('expenses.period', ALL_TIME_PERIOD);
     const [selectedExpenses, setSelectedExpenses] = useState<string[]>([]);
     const [projects, setProjects] = useState<any[]>([]);
     const [payees, setPayees] = useState<any[]>([]);
@@ -149,14 +153,14 @@ export const ExpensesList = React.forwardRef<ExpensesListRef, ExpensesListProps>
     const [expenseToReassign, setExpenseToReassign] = useState<Expense | null>(null);
     const [splitDialogOpen, setSplitDialogOpen] = useState(false);
     const [expenseToSplit, setExpenseToSplit] = useState<Expense | null>(null);
-    const [expandedExpenses, setExpandedExpenses] = useState<Set<string>>(new Set());
-    const [expandedMobileCards, setExpandedMobileCards] = useState<Set<string>>(new Set());
+    const [expandedExpenses, setExpandedExpenses] = useHistoryState<Set<string>>('expenses.expandedRows', () => new Set());
+    const [expandedMobileCards, setExpandedMobileCards] = useHistoryState<Set<string>>('expenses.expandedCards', () => new Set());
     const [expenseSplits, setExpenseSplits] = useState<Record<string, ExpenseSplit[]>>({});
     const [calculatedTotal, setCalculatedTotal] = useState<number>(0);
     const [allocationSheetOpen, setAllocationSheetOpen] = useState(false);
     const [expenseToAllocate, setExpenseToAllocate] = useState<string | null>(null);
-    const [sortColumn, setSortColumn] = useState<string | null>(null);
-    const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+    const [sortColumn, setSortColumn] = useHistoryState<string | null>('expenses.sortColumn', null);
+    const [sortDirection, setSortDirection] = useHistoryState<'asc' | 'desc'>('expenses.sortDirection', 'asc');
 
     // ------------------------------------------------------------------
     // Data source: either `expenses` prop (project-scoped, pre-filtered)
@@ -534,6 +538,20 @@ export const ExpensesList = React.forwardRef<ExpensesListRef, ExpensesListProps>
 
       calculateTotal();
     }, [filteredExpenses, projectId]);
+
+    const { confirm: confirmAction, dialog: confirmDialog } = useConfirmDialog();
+
+    // One tap on "Delete Expense" used to delete with no question asked.
+    const confirmAndDelete = async (row: { id: string; amount?: number; payee_name?: string | null }) => {
+      const what = [row.payee_name, row.amount != null ? formatCurrency(row.amount) : null].filter(Boolean).join(" · ");
+      const ok = await confirmAction({
+        title: "Delete this expense?",
+        description: `${what ? `${what}. ` : ""}It comes off the project's costs and cannot be brought back.`,
+        confirmLabel: "Delete",
+        destructive: true,
+      });
+      if (ok) await handleDelete(row.id);
+    };
 
     const handleDelete = async (expenseId: string) => {
       try {
@@ -944,6 +962,7 @@ export const ExpensesList = React.forwardRef<ExpensesListRef, ExpensesListProps>
       totalItems: sortedDisplayData.filter(r => !r._isSplitRow).length,
       pageSize: pageSize,
       initialPage: 1,
+      historyKey: 'expenses.page',
     });
 
     const paginatedData = sortedDisplayData.slice(pagination.startIndex, pagination.endIndex);
@@ -1312,7 +1331,7 @@ export const ExpensesList = React.forwardRef<ExpensesListRef, ExpensesListProps>
               {isAllocated ? 'View/Change Allocation' : 'Match to Line Items'}
             </DropdownMenuItem>
 
-            <DropdownMenuItem onClick={() => handleDelete(row.id)} className="text-destructive focus:text-destructive">
+            <DropdownMenuItem onClick={() => confirmAndDelete(row)} className="text-destructive focus:text-destructive">
               <Trash2 className="h-3 w-3 mr-2" />
               Delete Expense
             </DropdownMenuItem>
@@ -1351,7 +1370,7 @@ export const ExpensesList = React.forwardRef<ExpensesListRef, ExpensesListProps>
             {row.project_id && (
               <>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => (window.location.href = `/projects/${row.project_id}`)}>
+                <DropdownMenuItem onClick={() => navigate(`/projects/${row.project_id}`)}>
                   <ExternalLink className="h-3 w-3 mr-2" />
                   View Project
                 </DropdownMenuItem>
@@ -2099,7 +2118,7 @@ export const ExpensesList = React.forwardRef<ExpensesListRef, ExpensesListProps>
         ) : (
           <Card className="overflow-hidden">
             <CardContent className="p-0">
-              <div className="overflow-auto -mx-2 px-2 sm:mx-0 sm:px-0" style={{ maxHeight: 'calc(100vh - 400px)' }}>
+              <div data-scroll-restore="expenses-table" className="overflow-auto -mx-2 px-2 sm:mx-0 sm:px-0" style={{ maxHeight: 'calc(100vh - 400px)' }}>
                 <Table className="min-w-[1200px]">
                   <TableHeader className="sticky top-0 bg-muted z-20 border-b">
                     <TableRow className="h-8">
@@ -2284,6 +2303,8 @@ export const ExpensesList = React.forwardRef<ExpensesListRef, ExpensesListProps>
           expenseIds={expenseToReassign ? [expenseToReassign.id] : []}
           currentProjectName={expenseToReassign?.project_name}
         />
+
+        {confirmDialog}
 
         <ExpenseSplitDialog
           open={splitDialogOpen}
