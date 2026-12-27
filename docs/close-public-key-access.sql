@@ -1,11 +1,12 @@
 -- =============================================================================
 -- Close what the website's public key can reach          (Dec 23 2026, Rule 54)
 -- =============================================================================
--- Readable copy of two migrations applied to production through the Supabase
+-- Readable copy of three migrations applied to production through the Supabase
 -- connector. The files under supabase/migrations/ are placeholders, as always.
 --
 --   20261223135856_close_public_key_access
 --   20261223140532_pause_ai_report_assistant_database_access
+--   20261223144226_resume_ai_report_assistant_database_access
 --
 -- WHAT WAS OPEN (all checked on production before the change, with the public
 -- key, no sign-in):
@@ -163,7 +164,7 @@ DROP POLICY IF EXISTS "Anyone can delete quote attachments" ON storage.objects;
 -- Migration 2: 20261223140532_pause_ai_report_assistant_database_access
 -- -----------------------------------------------------------------------------
 -- The ai-report-assistant edge function answers anyone who holds the public key:
--- the gateway's verify_jwt accepts that key, and the deployed code (version 78)
+-- the gateway's verify_jwt accepts that key, and the deployed code (version 100)
 -- checks no user. It reads data only through these two functions, with the
 -- service key. Until the version that checks for a signed-in admin or manager
 -- is deployed, the service key cannot run them, so the assistant returns no data
@@ -171,16 +172,43 @@ DROP POLICY IF EXISTS "Anyone can delete quote attachments" ON storage.objects;
 -- after, "permission denied for function get_database_schema".
 REVOKE EXECUTE ON FUNCTION public.execute_ai_query(text), public.get_database_schema() FROM service_role;
 
--- TO TURN THE AI ASSISTANT BACK ON
---   1. Deploy the patched function from this repo (its source now refuses anyone
---      who is not a signed-in admin or manager):
+-- -----------------------------------------------------------------------------
+-- Migration 3: 20261223144226_resume_ai_report_assistant_database_access
+-- -----------------------------------------------------------------------------
+-- Run only after the guarded function was live and seen to refuse the public key.
+-- What happened on Dec 23 2026, in order (times UTC):
+--   * The guarded source was run on the Supabase preview copy built for pull
+--     request #260 (same code, empty database, two throwaway accounts):
+--       public key, empty question ......... 401 "Sign in to use the AI assistant."
+--       public key, real question .......... 401
+--       made-up token ...................... 401 (refused before the code runs)
+--       signed in, no role ................. 403 "The AI assistant is for admins and managers."
+--       signed in, field worker ............ 403
+--       signed in, admin ................... let through
+--       signed in, manager ................. let through
+--     "Let through" means the reply came from the next step ("OPENAI_API_KEY not
+--     configured": the preview copy has no OpenAI key, so no full answer there).
+--   * 14:33:55  pull request #260 merged. 14:34:52  version 101 live: the Supabase
+--     GitHub integration deploys functions on a merge to main.
+--   * 14:41:01  production, public key: 401 on an empty question and on a real one.
+--   * 14:42:26  this grant.
+--   * 14:42:50  production again: public key 401; no sign-in header 401; public
+--     key straight at execute_ai_query 401 "permission denied". As the service
+--     key, execute_ai_query and get_database_schema both answer.
+--   * Not checked: a full question asked by a signed-in admin on production.
+GRANT EXECUTE ON FUNCTION public.execute_ai_query(text), public.get_database_schema() TO service_role;
+
+-- IF THE AI FUNCTION EVER ANSWERS THE PUBLIC KEY AGAIN
+--   How to tell: an empty question sent with the public key must come back 401.
+--   A 200 "Query is required" means a version without the caller check is live.
+--   1. First, switch its database access off:
+--        REVOKE EXECUTE ON FUNCTION public.execute_ai_query(text), public.get_database_schema() FROM service_role;
+--   2. Put the caller check back in supabase/functions/ai-report-assistant/index.ts
+--      (refuseUnlessAdminOrManager, called first thing in the handler) and get it
+--      to production: merge to main, or
 --        npx supabase functions deploy ai-report-assistant --project-ref clsjdxwbsjbhjibvlqbz
---   2. Check that the public key is refused: an empty question must come back
---      401 "Missing authorization header" or "Unauthorized", not 200.
---   3. Then, and only then:
---        GRANT EXECUTE ON FUNCTION public.execute_ai_query(text), public.get_database_schema() TO service_role;
---   4. Sign in as an admin and ask the assistant one question.
--- Running step 3 without steps 1 and 2 reopens the whole database to the public key.
+--   3. See the 401 on production. Then, and only then, run the GRANT above.
+-- Is it on?  SELECT has_function_privilege('service_role', 'public.execute_ai_query(text)', 'execute');
 
 
 -- =============================================================================
