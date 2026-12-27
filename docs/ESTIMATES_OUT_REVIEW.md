@@ -1,6 +1,7 @@
 # Estimates out: lining the app up with what the sales desk now logs
 
-**A review request, Dec 3 2026, with an update on Dec 23 2026 (section 0). Nothing here is built, applied or decided.**
+**A review request, Dec 3 2026, with an update on Dec 23 2026 (section 0) and the review itself on Dec 27 2026
+(section 10, at the end). Nothing here is built, applied or decided.**
 
 Written by the RCG Sales chat for Claude Code in this repo, at Chris's request: *"do it as a review. Make sure
 it's aligned ... we're getting its opinion too to do this correctly. And best in class, like top software
@@ -301,3 +302,201 @@ a person.
   `--set-chase` switch is off); G.
 - **Standing:** changes to this app and its database go through you; he publishes from Lovable when you and
   he are satisfied.
+
+---
+
+## 10. The review, by Claude Code, Dec 27 2026
+
+Sections 0 to 9 above are the Sales chat's and are left as written. This section is the answer. Nothing was
+built or changed to write it: the only edits are this file and a merge from main.
+
+**What was read:** this repo at main `d054571`; the production database, read only; `rcg-skills` at `316db90`
+(the mail check); `rcg-gdrive-monitor` at `e6416f0` (the cloud sync and its mail reader). Counts below are
+production on Dec 27, about 2 PM Eastern.
+
+### 10.1 What is wrong or out of date in sections 0 to 2
+
+| Where | Verdict | What the code and the database say |
+|---|---|---|
+| §0 "24 sends on 15 jobs" | Out of date | 26 sends on 16 jobs. The live run on Dec 24 loaded 225-221 and recorded its sends. All 26 left from matt@. All 16 estimates are still `draft`. |
+| §0 "same message in both: 15" | Out of date | 16. |
+| §0 "nine sends are not among the mail check's rows, not checked why" | Now checked | Ten today. Six are older than the mail check's 75-day window. Four are inside it, and each is the first of two sends to the same person under the same subject (checked row by row). The mail check keeps only the newest message per person and subject in a run (`loose_estimates`, the `groups` dict), so the earlier one is never logged. Its own comment says "every send is still logged on the job". That is not true. |
+| §0 "the app's rule is strict, the mail check's is loose" | True in code, small in the data | 44 of the 45 marked rows carry a file name that passes the app's rule. The rules disagree on two rows, one each way (10.2, items 4 and 5). The four supplier and sub quotes the chat saw on Dec 7 never reached this database: with no job number the mail check writes no row. All 45 files are PDFs, so dropping Word and Excel would lose nothing that exists today. |
+| §0 "`estimate_sends` starts when a job is won" | Too wide | It starts when a won job has an estimate **loaded from its sheet**. Three won jobs have a send that passes the app's rule and is in `estimate_sends` nowhere: 225-147 (its estimate was typed by hand), 225-178 (held, the contract total differs) and 225-208 (no estimate yet). |
+| §0 "a job at estimating has no estimate row" | True for the jobs that matter | True for all 21 estimating jobs with a send on record. 21 other estimating jobs do have an old hand-typed estimate (18 at `sent`, newest Jul 17). The two groups do not overlap. |
+| §0 "`rcg-skills` PR #2 is open" | Out of date | Merged Dec 27 (`316db90`). |
+| §0 "mail check live since Dec 4" | Right, with a note | It writes at 5:45 AM on run days. Its last write was Dec 22, 12:25 PM. Nothing since. |
+| F1 | Right, and not deliberate | The app's own composer writes `body` only, so `summary` was never needed until agents wrote rows. 94 of the 110 rows now carry a summary. Six carry a summary and no body: they show as a bare "Email out, 2:05 PM". |
+| F2 | Right | `useLeadTimeline` reads `target_type = 'lead'` only. 45 job rows are stored and shown nowhere. |
+| F3 | Out of date | As section 0 says. |
+| F4 | Half right | The card reads `estimates.status` and prints it as a badge. Since Dec 22 that badge says "draft" on an estimate that was sent and won. The card is worth keeping (it is the way from a lead to its job's estimates); the badge is not. |
+| F5 | Right, counts moved | 73 jobs at Estimating; 2 linked to a lead; 1 with a main contact; 59 whose client has a contact with an e-mail. One thing missed: `projects.owner_id` already exists and means something else (the job's project manager, a payee). It is empty on all 73. A follow-up owner must not reuse that name. |
+| F6 | Right, one exception | `sales_pipeline()`'s `touches_last_7d` has no `target_type` filter, so it has counted the mail check's job rows since they began. |
+| F7 | Right | And the stopgap has never been used: no row carries `outcome`, `competitors` or `delta_band`. Nothing to move. |
+| F8 | Right | The mail check keys a row on the message's Message-ID, so one message is one row. |
+
+Also out of date, in `CLAUDE.md` Rule 53 rather than in this document: the four loaded drafts with no proof
+(225-067, 225-076, 225-151, 225-191) are no longer "listed every day". They have been taken out. No sheet-loaded
+estimate is without proof today.
+
+### 10.2 What the document does not have
+
+1. **One send is filed on the wrong job.** `estimate_sends` holds a May 11 message on 225-221. Its file is
+   "225-221 UC 1st floor Rigeway Refresh - Proposal.pdf". Job 225-221 is "Psych Door Replacement", and its row
+   was created on Dec 3. In May, job numbers ran around 225-120, and 225-121 is "UC 1st floor Business
+   Center". This reads as a file name typed with the wrong number seven months ago. The rule matched the
+   number and nothing else. 225-221's real send (Dec 15) is also on file, so the load itself was sound.
+2. **The app shows the first send as "the" send.** `summarizeSends()` takes the earliest row, and the daily
+   report's `sentLine` does the same. On 225-213, sent Dec 9, Dec 11 and Dec 21, the Estimates tab says
+   "Proposal sent Dec 9 ... Sent 3 times in all". On 225-221 it shows the wrong May file, for the reason in
+   item 1. This is Chris's question of Dec 27 (10.4).
+3. **The cloud sync already reads the sends for every job, and throws most away.** `estimate_sent_mail.py`
+   searches all four mailboxes' Sent mail with no date limit and returns every match by job number, whatever
+   the job's status. `plan.ts` passes them all to `decide.ts`, which drops any job that is not won
+   (`decideJob`) or has no sheet-loaded estimate (`decideProof`). So the one record Chris asked for is mostly
+   a matter of keeping what is already read each morning.
+4. **The rule is written in four places, not two.** The cloud reader's Gmail search and its `PROPOSAL`
+   pattern (Python), `isProofOfSend()` (TypeScript), `estimate_sync_valid_sends()` (the database), and the
+   mail check's `looks_like_estimate()` (Python). Rule 53 says "one definition, twice" and does not count the
+   reader. The reader's search is `filename:proposal OR filename:estimate`, so anything else is never fetched.
+5. **Each rule has one real mistake on file.** The app's missed a revised estimate: 225-202, Dec 4, "... -
+   Revised 12_4_2026 (1).pdf", sent to the customer. The name says neither Proposal nor Estimate. The mail
+   check's logged one that never left RCG: 225-177, Oct 1, 2:55 PM, Matt to his own personal address. Its list
+   of RCG's own addresses has Chris's personal mail and not Matt's; the app's has both.
+6. **Taking a draft out erases its proof.** `estimate_sends.estimate_id` is `ON DELETE CASCADE`, and the
+   README's way to remove a loaded draft is a delete. Nothing was lost when the four no-proof drafts went
+   (they had no sends). The next one could lose its sends.
+7. **`decideProof` compares how many, not which.** It records new sends when "found in the mail" is greater
+   than "on file". If the reader ever returns fewer old messages (its cap is 3,000 per mailbox), a new send
+   would go unrecorded with no warning.
+8. **"Unanswered" cannot be judged for a job with no lead.** The mail check reads the conversation after a
+   send to write its morning note, and logs none of it. A customer's reply on a job with no lead is in no
+   table. Until that is logged, the app can say "sent on" and "days since", and cannot say "heard back".
+9. **Matt's tracker may already say which estimates are out.** The tracker sync's own notes list a status
+   "Estimate Sent" beside "Draft", and a column "Estimate Date". The app folds both statuses into
+   `estimating`. The sheet was not read for this review.
+10. **This morning's daily run failed.** Dec 25 and 26 passed. On Dec 27 the "Plan and act" step failed
+    before it read the app (the database shows no call from it), so nothing was written. The reason is in
+    the run's report, which could not be opened from this session. The failure e-mail step ran.
+11. **How big the list really is.** Of the 73 jobs at Estimating: 16 are under 30 days old (10 with a send
+    on record), 13 are 31 to 90 days (10), 22 are 91 to 180 days (1) and 22 are older (0). One client has 55
+    of the 73.
+
+### 10.3 Answers to the questions
+
+**Section 7**
+
+1. F1 to F8: see 10.1. Leaving `summary` out was not deliberate.
+2. Overtaken. Rule 53 put a stored record in the app, so the question is no longer whether deriving is inside
+   Rule 46. It is whether Rule 46 gets reworded. That is Chris's (10.6).
+3. On the job's page, show one list: the job's own rows, its sends, and the linked lead's touches with a
+   small "on the lead" label. Read side only, as Rule 20 does. Of the lead's `link` rows show only the one
+   for this job. Write nothing twice.
+4. None of the three as drawn. Not on `projects`: field workers must be able to read project rows, so a
+   next-step note there is readable by them; every write would fire the project triggers and move
+   `updated_at`; and `owner_id` is taken. Not a lead (Rule 45). A table of its own with **one row per job**
+   (next step, due date, owner), admin and manager only, read through the same `NextStepCard`. The tracker
+   sync writes named columns on `projects` only, so it is untouched either way.
+5. Keep writing them until the cloud sync records sends for every job. They are the only record for 21
+   jobs today. Then stop marking sends there. The 45 rows stay as history, and the reader folds a row and a
+   send that are the same message.
+6. One row per message is right. A lead and its jobs are read together, so one row is enough.
+7. Too loose, and too little gained. Nine of the 73 jobs sit at a client with exactly one job at
+   Estimating. For a record that must not be wrong, the job number is the tie.
+8. See 10.2 and 10.5.
+
+**Section 0**
+
+9. One record: a send on a job that is not won goes into `estimate_sends`, tied to the **job**, with the
+   estimate filled in when there is one. The sync's checks do not get weaker: a load still needs a send that
+   passes the rule.
+10. Yes. The mail check should stop deciding what is an estimate. The loss is not real today: every marked
+    row is a PDF, and all but one would pass the app's rule. The one that would not is the revised estimate
+    in 10.2 item 5, which the app's rule should learn (10.6).
+11. Still binding: the app does not write estimates; nothing reads `estimates.status` as a sales signal;
+    nothing closes, moves or chases on a clock; statuses follow Matt's sheet. No longer true as written: "no
+    `sent_at`". Rule 53 stores one.
+12. Yes: one reader, the cloud sync. It reads four mailboxes (the mail check reads three), all history (the
+    mail check reads 75 days, and at most 100 messages a mailbox when it looks for estimates with no lead), does not need the work PC to be on, and its rule is
+    checked again by the database. The mail check then reads the app's answer.
+
+### 10.4 An estimate sent more than once
+
+It is common: 7 of the 16 estimates on file have two to four sends (one of the seven is the misfiled May row
+in 10.2 item 1), and 7 jobs on the timeline have more than one.
+The file names show how: "Proposal.pdf", then "Proposal (1).pdf" fifteen minutes later; "Revised Proposal
+10_22_26.pdf" two weeks later; "Option 1 Proposal.pdf".
+
+- **Every send is a row and stays one.** Nothing is overwritten or merged.
+- **The current estimate is the newest send on the job that a person has not set aside.** It is worked out
+  each time it is read. Nothing stores "current", so there is no flag to go stale, and a new send becomes
+  current the moment it is recorded.
+- **The count of days starts at the current send.** A later send to the same customer restarts it, whether
+  it is a revision or the same file again. Either way the customer heard from RCG that day.
+- **No guessing whether a later send is a revision.** "(1)" is a download suffix as often as a new version.
+  The app shows the dates and file names and lets the reader see it.
+- **How it reads:** "Current estimate: sent Dec 21 by Matt to (customer) · Proposal (2).pdf · third send",
+  with "Earlier: Dec 11, Dec 9" one tap away. Two files in one message (two options) are one send with two
+  files. Counts are of messages.
+- **A person can set a send aside** ("not this job's estimate"), with their name, the time and a reason. The
+  row stays, shown under "Set aside". This is how the May row on 225-221 gets fixed without a delete. Code
+  never sets one aside.
+
+### 10.5 One rule, one record, one place
+
+**One rule.** The database function is the judge. The cloud reader casts a wide net (any sent PDF whose name
+starts with a job number) and stops deciding. `decide.ts` keeps its copy for planning, and one shared list of
+example messages is run against both, so they cannot drift apart unnoticed. The mail check drops its own.
+Before any change to the rule is saved, it is replayed over every stored send, as Rule 49 does for the lead
+screen.
+
+**One record.** `estimate_sends`, tied to the job. The estimate link becomes optional and is cleared, not
+cascaded, when a draft is deleted. One function records sends for any construction job in any status. A
+load attaches the job's sends to the new estimate. The "estimate sent" entries on a timeline are read from
+this table, not written a second time.
+
+**One place.** A page, "Estimates out", in the Sales group. One row per job at Estimating with a current
+send: job, client, sent on, by whom, to whom, which send it is, days since, last contact, and the lead if
+there is one. A job stays on the list while Matt's sheet says Estimating and leaves when the sheet says
+otherwise. Nothing in the app takes it off. Below it, closed by default: "At Estimating, no send on record",
+so the page is honest about what it does not know. Counts on tiles, never dollars. Admin and manager only.
+On the job: an "Estimate sent" card on the Estimates tab and in the phone's job hub, and the job's timeline.
+
+**What the app would not do.** No ladder of follow-ups at day 3, 10, 21 and 45. It shows the days and one
+"quiet" mark at 14 days, the same number the Leads list uses for Stale. The morning note may keep its own
+wording, reading the dates from the app so the two agree.
+
+### 10.6 Chris's calls. Not decided.
+
+1. Does Rule 46 get reworded now that Rule 53 exists? Proposed words: "Pricing happens in the workbook; the
+   app does not write estimates. The app keeps a record of when an estimate was sent (Rule 53): a record of
+   a fact, never a status. Nothing reads `estimates.status` as a sales signal. Nothing closes, moves or
+   chases on a clock. Statuses follow Matt's sheet."
+2. Does a job with no lead get a next step and an owner? If yes, 10.3 answer 4 is how. If no, the page
+   still lists every estimate out, oldest contact first, and names nobody.
+3. Does the mail check set next steps itself, or keep proposing them? The review's view: keep proposing, and
+   remove the `--set-chase` switch.
+4. Added by the review: does the rule accept a file that says "Revised" with no "Proposal" or "Estimate"?
+   It is Chris's rule of Dec 22, and it missed one real estimate.
+
+### 10.7 Build order, one PR at a time, after Chris says yes
+
+| PR | What | Waits on |
+|---|---|---|
+| 1 | Display only, no database change. A touch shows its summary, and who wrote it when that was the mail check or the chat. The Estimates tab shows the latest send as current, with the earlier ones listed. The lead's estimate card loses its status badge and gains the sent line. | Nothing |
+| 2 | One record. `estimate_sends` tied to the job; one function to record sends for any job; the planner keeps the sends it now drops; the rule's shared test list. The compiled planner and the runner change in `rcg-gdrive-monitor`. | Calls 1 and 4 |
+| 3 | One place. The read function, the "Estimates out" page, the "Estimate sent" card with set-aside, the job's timeline (read only). Behind a flag, on for Chris first. | PR 2 |
+| 4 | A next step and an owner for a job, and "Log touch" on the job. | Call 2, and only if yes |
+| 5 | In `rcg-skills`: the mail check stops marking sends, reads the app's list, and logs the replies on a job. `--set-chase` per call 3. | PR 3, call 3 |
+
+Each PR says what was tested and what was not. Nothing in any of them moves a stage, closes anything or sets
+a follow-up (Rule 44). The outcome of an estimate (won, lost, why) stays deferred.
+
+### 10.8 What was not checked
+
+- Matt's tracker sheet (10.2 item 9).
+- Why this morning's run failed (10.2 item 10).
+- How many jobs at Estimating the cloud reader already has sends for. Its daily file could not be opened
+  from this session. The 21 known today come from the mail check's 75 days.
+- Whether the mail check's cap of 100 messages a mailbox has cut anything off in practice.
+- Anything on a real phone. Nothing was built.
