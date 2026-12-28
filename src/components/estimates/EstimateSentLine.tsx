@@ -52,7 +52,7 @@ export function EstimateSentLine({ sends, expected = false, className = '' }: {
               aria-expanded={showEarlier}
               // The row this line sits in may open the estimate on a tap: keep this tap to itself.
               onClick={(e) => { e.stopPropagation(); setShowEarlier((v) => !v); }}
-              className="relative inline-flex items-center gap-0.5 font-medium text-foreground underline-offset-2 hover:underline after:absolute after:-inset-2 after:content-['']"
+              className="relative inline-flex items-center gap-0.5 font-medium text-foreground underline-offset-2 hover:underline after:absolute after:-inset-x-2 after:-inset-y-3.5 after:content-['']"
             >
               {showEarlier ? 'Hide' : 'Show'} the {earlier.length === 1 ? 'earlier send' : `${earlier.length} earlier sends`}
               <ChevronDown className={cn('h-3 w-3 transition-transform', showEarlier && 'rotate-180')} aria-hidden="true" />

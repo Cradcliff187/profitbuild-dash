@@ -63,7 +63,12 @@ for (const [label, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
         (opened.match(/Nov 11, 2026[^\n]*/) || ['(not found)'])[0]);
       check(`${tag}: that tap stays on the page`, page.url() === urlBefore, page.url());
       const box = await page.getByRole('button', { name: /Hide the earlier send/ }).first().boundingBox();
-      check(`${tag}: the "earlier send" control is reachable by a thumb (tap area 28px or more)`, !!box && box.height + 16 >= 28, box ? `${Math.round(box.height)}px tall + 8px each side` : 'not found');
+      // the control is a line of text; its tap area is widened by an invisible ::after (14px above and below)
+      const tap = await page.getByRole('button', { name: /Hide the earlier send/ }).first().evaluate((el) => {
+        const a = getComputedStyle(el, '::after');
+        return el.getBoundingClientRect().height - parseFloat(a.top) - parseFloat(a.bottom);
+      });
+      check(`${tag}: the "earlier send" control has a thumb-sized tap area (44px or more)`, !!box && tap >= 44, `${Math.round(tap)}px`);
     } else {
       check(`${tag}: says plainly there is no record of sending`, /No record that this estimate was sent to the customer\./.test(text));
       check(`${tag}: no "proposal sent" line`, !/[Pp]roposal sent/.test(text));
