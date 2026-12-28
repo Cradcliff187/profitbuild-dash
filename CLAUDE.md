@@ -200,7 +200,7 @@ Always read full file contents (no truncation) before deploying via MCP. See `.c
 
 ## Database Migrations
 
-**413 sequential migrations** in `supabase/migrations/` (as of Dec 23, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
+**414 sequential migrations** in `supabase/migrations/` (as of Dec 28, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
 
 ### Critical Migration Rules
 
@@ -2068,11 +2068,17 @@ renumbered to match (`advance_project_counter` keeps the counter ahead either wa
 "In App" flag follows). Nothing in the Leads area and nothing the sales chat does may INSERT a `projects`
 row directly.
 
-**Estimates are NOT a system of record (decided by Chris).** No estimate has been created in the app since
-Sep 24 2026; pricing happens in the `rcg-bid` workbook and PDF in Drive. So: no `sent_at`, no promised-by
-column, no chase cadence, no auto-close of the 85 `sent` rows (they may be closed by hand, never by code).
-Project and estimate statuses follow Matt's sheet via the tracker sync. Don't build anything that reads
-`estimates.status` as a sales signal.
+**An estimate's STATUS is not a sales signal; WHEN it was sent is on record (reworded Dec 28 2026, after
+Rules 53 and 55).** Pricing happens in the `rcg-bid` workbook and the PDF in Drive; no estimate has been typed
+into the app since Sep 24 2026, and one loaded from its budget sheet stays `draft` after it was sent and won.
+So nothing may read `estimates.status` as a sales signal, and there is still no promised-by column, no chase
+cadence and no auto-close of the 85 `sent` rows (they may be closed by hand, never by code). Project statuses
+follow Matt's sheet via the tracker sync. What the app DOES hold is the fact that a proposal went out:
+`estimate_sends`, one row per message, for every job, won or not (Rule 55). That table is the only sent date:
+do not add a `sent_at` to `estimates`. *As first written (Nov 24 2026) this paragraph said "no `sent_at`" and
+"estimates are not a system of record"; Rule 53 (Dec 22) then made the send a recorded fact, and the two read
+as a contradiction. Reworded on Chris's "Do your best let's finish" (Dec 28 2026), taking call 1 of
+docs/ESTIMATES_OUT_REVIEW.md section 10.6 as recommended there.*
 
 **`lead-alert` lives in the repo now** ([supabase/functions/lead-alert/index.ts](supabase/functions/lead-alert/index.ts),
 transcribed from deployed v6; deploy from here next time). It reads ONLY the website's `contact_submissions`
@@ -2294,16 +2300,18 @@ could be Chris's email, really, any of those ... but it needs to be like, here's
 estimate" once the proposal went out to the customer.
 
 - **The rule (one definition, twice)**: proof = a SENT message from an RCG mailbox, to at least one address outside RCG, carrying a
-  PDF whose file name starts with the job number and says Proposal or Estimate ("225-210 UC Health EAP - Proposal.pdf"). A forward
+  PDF whose file name starts with the job number and says Proposal or Estimate ("225-210 UC Health EAP - Proposal.pdf"), or says
+  Revised followed by a date ("225-202 UC Emil Frank 3rd Floor - Revised 12_4_2026.pdf", added Dec 28 2026). A forward
   inside the company, mail to Matt's or Chris's personal address, an invoice, a sub's proposal or another job's file is not proof.
   `isProofOfSend()` in [decide.ts](scripts/estimate-sync/decide.ts) and `estimate_sync_valid_sends()` in the database are the same
-  rule: change both or neither. `estimate_sync_load` answers `held / not_sent` without it, whatever calls it.
+  rule: change both or neither, and add the case to [proofCases.ts](scripts/estimate-sync/proofCases.ts) first (Rule 55).
+  `estimate_sync_load` answers `held / not_sent` without it, whatever calls it.
 - **`estimate_sends`** (migration `20261222184245_estimate_sends_and_sent_proof`, readable SQL in [docs/estimate-sends.sql](docs/estimate-sends.sql)
   and [docs/estimate-sync-functions.sql](docs/estimate-sync-functions.sql)): one row per message that carried an estimate (who sent
   it, when, to and cc, subject, attachment name, the message ids). `origin` is `mailbox` (found by the sync) or `app` (reserved for
   sending from RCG Work). Admin and manager can read it; there is no insert, update or delete policy: rows are written only by
-  `estimate_sync_load` and `estimate_sync_record_sends` (which adds proof to an estimate already loaded from that sheet and never
-  touches the estimate). Nothing calculates from it. Shown on a project's Estimates tab by
+  `estimate_sync_load`, `estimate_sync_record_sends` (which adds proof to an estimate already loaded from that sheet and never
+  touches the estimate) and, since Dec 28 2026, `estimate_sends_record` (any job, Rule 55). Nothing calculates from it. Shown on a project's Estimates tab by
   [`EstimateSentLine`](src/components/estimates/EstimateSentLine.tsx) through [`useEstimateSends`](src/hooks/useEstimateSends.ts);
   a sheet-loaded estimate with no row reads "No record that this estimate was sent to the customer."
 - **What is read from mail**: headers and attachment FILE NAMES of sent mail only, never a body or an attachment, from matt@, tony@,
@@ -2370,6 +2378,53 @@ the service key on the two AI functions before anything else. Check any time wit
 database tools (read, run SQL, apply a migration, logs, advisors) that run without an approval prompt in any session opened on
 this repo. Chris, Dec 23 2026: "Everything equals approved. There's no need to ask me." Deploying an edge function, creating a
 branch or project, and pausing the project are not on the list.
+
+### 55. One record of when an estimate went out: a send belongs to the JOB (Dec 28 2026)
+
+Chris, Dec 27 2026: "one rule for 'this e-mail is the estimate', one record of when it went out, and one place in the app where I
+can see every estimate that is out and unanswered, including jobs with no lead and jobs not won yet." Review, evidence and the four
+calls: docs/ESTIMATES_OUT_REVIEW.md (PR #232). Built on his "Do your best let's finish" (Dec 28), each call taken as that review
+recommended. Readable SQL, checks and undo: [docs/estimate-sends-one-record.sql](docs/estimate-sends-one-record.sql) (migration
+`20261228034529_estimate_sends_one_record`) and [docs/estimate-sync-functions.sql](docs/estimate-sync-functions.sql).
+
+**The failure it closes.** Rule 53's record could only sit beside an estimate loaded from its sheet, and that happens only once a
+job is won. A job still at Estimating (73 of them that day) had nowhere to hold "the proposal went out", so the weekday mail check
+kept its own marks on the job's timeline: two records of one fact, by two rules, neither complete (10 sends in one and not the
+other, 29 the other way round).
+
+- **`estimate_sends.project_id` is required; `estimate_id` is optional.** A send is on record for any construction job. The
+  estimate is filled in when the job has one loaded from its sheet (`estimate_sync_load` ties the job's earlier sends to it), and
+  is cleared, not cascaded, when that estimate is deleted: taking a draft out no longer erases the proof it was sent. One row per
+  job + mailbox + message + file name.
+- **`estimate_sends_record(payload, written_by)`** records sends for one job, whatever its status. Same rule
+  (`estimate_sync_valid_sends`), same caller gate as the other sync functions, `anon` revoked. It writes `estimate_sends` and
+  nothing else: no estimate, no project, no status, no next step (Rule 44).
+- **The planner lists `sends` for every job the app has** ([decide.ts](scripts/estimate-sync/decide.ts) `decideSends`), comparing
+  message by message with what `estimate_sync_state()` reports in `sends_on_file`. It used to compare counts, so one send on file
+  and a different one in the mail looked like nothing new. Loading an estimate is still for won jobs only. A sent proposal whose
+  job number the app does not have is listed (`notInApp`), never recorded.
+- **One list of examples for the rule**: [proofCases.ts](scripts/estimate-sync/proofCases.ts). vitest runs it through
+  `isProofOfSend()`; `npx tsx scripts/estimate-sync/print-proof-cases-sql.ts` prints a query that runs it through the database
+  function and returns the cases it gets wrong. Dec 28 2026: 35 of 35 agree. **Before changing the rule, add the case, then
+  replay the rule over the stored rows** (the check is in the docs file): that day all 26 sends on file still passed.
+- **"Revised" (call 4).** The rule now takes the word Revised followed by a date. It missed 225-202's revised proposal of Dec 4
+  2026 because that file name says neither Proposal nor Estimate. "Revised" before any other word ("Revised Drawings") is refused.
+  The trade: a revised drawing set named with a date and sent to a customer would count as a send. A person can set a send aside.
+- **Backfill, one time**: the 45 sends the mail check had marked on jobs went through the rule. 44 pass, 16 were already on record,
+  28 were added (24 on jobs at Estimating). The one refused went only to Matt's personal mail. 26 rows on 16 jobs became 54 on 40.
+- **Sends are counted as messages** (`messageCount`): two proposal files in one e-mail are one send with two files.
+- **Still to change outside this repo** (each its own PR): the reader and runner in `rcg-gdrive-monitor` (search for "revised",
+  call `estimate_sends_record`, rebuilt bundle), and the mail check in `rcg-skills` (stop marking sends, read the app's list).
+  Until the first lands, new sends on jobs at Estimating are not picked up by the daily job; the table and functions are ready.
+
+**Known wrong row, left for a person:** job 225-221 ("Psych Door Replacement") carries a May 11 2026 send of "225-221 UC 1st floor
+Rigeway Refresh - Proposal.pdf", 206 days before that job existed. The number on the file looks mistyped (225-121 is "UC 1st floor
+Business Center"). The rule cannot know that. It is not deleted: setting a send aside is a person's act and comes with the
+Estimates-out page.
+
+**Pitfalls:** don't write `estimate_sends` except through the three functions (and the future send-from-the-app function); don't
+make `estimate_id` required again or the FK cascading; don't judge "is this the estimate" anywhere else (the Python reader casts a
+wide net, the database decides); don't compare sends by count; don't let recording a send move a status, a stage or a next step.
 
 ---
 
@@ -2452,6 +2507,8 @@ Set in Supabase Dashboard → Settings → Edge Functions → Secrets:
 | `.cursorrules` | Cursor IDE pointer to `CLAUDE.md` + Cursor-specific MCP tool names |
 | `.claude/settings.json` | Shared Claude Code settings: the database tools that run without an approval prompt (Rule 54) |
 | `docs/close-public-key-access.sql` | What the public key could reach, the SQL that closed it, checks, undo, and how to turn the AI assistant back on |
+| `docs/estimate-sends-one-record.sql` | Sends belong to the job (Rule 55): the table change, the one-time backfill, checks, undo |
+| `scripts/estimate-sync/proofCases.ts` | The one list of examples for "this e-mail is the estimate", checked against the planner and the database |
 | `supabase/FEATURE_FLAGS_STATUS.md` | Current feature flag states |
 | `DEV_CLEAN_RELOAD.md` | Clearing stale dev cache (service worker) |
 | `docs/` | 200+ documentation files organized by feature area |

@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
-  decideJob, decideAll, decideProof, isProofOfSend, renderReport,
+  decideJob, decideAll, decideNoProof, decideSends, isProofOfSend, messageCount, renderReport,
   type AppProject, type ParsedWorkbook, type SentProof, type SyncLine,
 } from '../../../scripts/estimate-sync/decide';
+import { PROOF_CASES, proofCasesSql } from '../../../scripts/estimate-sync/proofCases';
 
 const line = (over: Partial<SyncLine> = {}): SyncLine => ({
   category: 'subcontractors', description: 'Paint', quantity: 1, unit: 'LS', cost_per_unit: 1000, price_per_unit: 1300,
@@ -174,22 +175,151 @@ describe('estimate sync: what happens to one job', () => {
       expect(decideJob(loaded, { job: '225-900', workbooks: [workbook({ modified: '2026-12-09T08:00:00.000Z', ok: false, sheetTotalCost: null })] }).action).toBe('changed');
     });
 
-    it('gets new proof of sending recorded, and is listed when there is none anywhere', () => {
+    it('is listed when there is no proof anywhere that it was sent, and not otherwise', () => {
       const input = (sends?: SentProof[]) => ({ job: '225-900', workbooks: [workbook()], sends });
-      expect(decideProof(loaded, input([sent()]))).toMatchObject({ action: 'record', estimateNumber: '225-900-EST-01',
-        payload: { job: '225-900', sheet_id: 'sheetAAAAAAAAAAAAAAAAAAAAAAAAAAA' } });
-      expect(decideProof(loaded, input())).toMatchObject({ action: 'no_proof', estimateNumber: '225-900-EST-01' });
-      expect(decideProof(loaded, input([sent({ to: ['tony@radcliffcg.com'] })]))).toMatchObject({ action: 'no_proof' });
-      const onFile = project({ estimates: [estimate({ source_sheet_id: 'sheetAAAAAAAAAAAAAAAAAAAAAAAAAAA', sends: 1 })] });
-      expect(decideProof(onFile, input([sent()]))).toBeNull();
-      expect(decideProof(onFile, input())).toBeNull();
-      expect(decideProof(onFile, input([sent(), sent({ gmail_id: 'resend', sent_at: '2026-12-01T15:00:00.000Z' })]))).toMatchObject({ action: 'record' });
+      expect(decideNoProof(loaded, input())).toMatchObject({ estimateNumber: '225-900-EST-01', estimateStatus: 'draft' });
+      expect(decideNoProof(loaded, input([sent({ to: ['tony@radcliffcg.com'] })]))).toMatchObject({ estimateNumber: '225-900-EST-01' });
+      // proof found in the mail today, or already on record: nothing to list
+      expect(decideNoProof(loaded, input([sent()]))).toBeNull();
+      const onFile = project({ ...loaded, sends_on_file: [{ by: 'matt@radcliffcg.com', gmail_id: '1a1cc7e22016b566', file: '225-900 Test Job - Proposal.pdf' }] });
+      expect(decideNoProof(onFile, input())).toBeNull();
+      // a database that does not report sends per job yet: the estimate's own count still answers
+      const older = project({ estimates: [estimate({ source_sheet_id: 'sheetAAAAAAAAAAAAAAAAAAAAAAAAAAA', sends: 1 })] });
+      expect(decideNoProof(older, input())).toBeNull();
       // an estimate a person typed in is not the sync's to judge
-      expect(decideProof(project({ estimates: [estimate()] }), input())).toBeNull();
+      expect(decideNoProof(project({ estimates: [estimate()] }), input())).toBeNull();
     });
 
     it('is held when its sheet is no longer in the folder', () => {
       expect(decideJob(loaded, { job: '225-900', workbooks: [] })).toMatchObject({ action: 'held', reason: 'source_sheet_missing' });
+    });
+  });
+});
+
+describe('the one rule for "this e-mail is the estimate" (proofCases.ts)', () => {
+  it.each(PROOF_CASES.map((k) => [k.proof ? 'takes' : 'refuses', k.name, k] as const))('%s: %s', (_verb, _name, k) => {
+    expect(isProofOfSend(k.job, k.send, NOW)).toBe(k.proof);
+  });
+
+  it('has both kinds of case, and no two with the same name', () => {
+    expect(PROOF_CASES.filter((k) => k.proof).length).toBeGreaterThan(5);
+    expect(PROOF_CASES.filter((k) => !k.proof).length).toBeGreaterThan(10);
+    expect(new Set(PROOF_CASES.map((k) => k.name)).size).toBe(PROOF_CASES.length);
+  });
+
+  it("takes the revised proposal the rule missed on 225-202 (Dec 4 2026), under that job's number", () => {
+    const real = sent({ job: '225-202', file: '225-202 UC Emil Frank 3rd Floor - Revised 12_4_2026 (1).pdf' });
+    expect(isProofOfSend('225-202', real, NOW)).toBe(true);
+  });
+
+  it('writes one query that puts every case to the database function', () => {
+    const sql = proofCasesSql();
+    expect(sql).toContain('public.estimate_sync_valid_sends(c.job, c.sent)');
+    expect(sql.match(/::jsonb, (true|false)\)/g)).toHaveLength(PROOF_CASES.length);
+    // a quote in a case name must not break the statement
+    expect(sql).toContain("only to Matt''s personal mail");
+  });
+});
+
+describe('estimate sync: a send goes on record for any job the app has (Dec 28 2026)', () => {
+  const input = (sends?: SentProof[]) => ({ job: '225-900', workbooks: [], sends });
+  const onFile = (over: Partial<SentProof> = {}) => {
+    const s = sent(over);
+    return { by: s.by, gmail_id: s.gmail_id, file: s.file };
+  };
+
+  it('records a send for a job still at Estimating, with no estimate in the app', () => {
+    const d = decideSends(project({ status: 'estimating' }), input([sent()]), NOW);
+    expect(d).toMatchObject({ job: '225-900', status: 'estimating', payload: { job: '225-900' } });
+    expect(d?.payload.sent).toHaveLength(1);
+  });
+
+  it('records for a won, a lost and a finished job alike', () => {
+    for (const status of ['approved', 'in_progress', 'complete', 'cancelled', 'on_hold']) {
+      expect(decideSends(project({ status }), input([sent()]), NOW)?.status).toBe(status);
+    }
+  });
+
+  it('records nothing for a job the app does not have, and nothing that is not proof', () => {
+    expect(decideSends(undefined, input([sent()]), NOW)).toBeNull();
+    expect(decideSends(project(), input([sent({ to: ['tony@radcliffcg.com'] })]), NOW)).toBeNull();
+    expect(decideSends(project(), input([sent({ file: '225-900 Test Job - Invoice.pdf' })]), NOW)).toBeNull();
+    expect(decideSends(project(), input(), NOW)).toBeNull();
+  });
+
+  it('sends only what is not on record yet, compared message by message', () => {
+    const p = project({ status: 'estimating', sends_on_file: [onFile()] });
+    expect(decideSends(p, input([sent()]), NOW)).toBeNull();
+    const d = decideSends(p, input([sent(), sent({ gmail_id: 'resend', sent_at: '2026-12-01T15:00:00.000Z' })]), NOW);
+    expect(d?.payload.sent.map((x) => x.gmail_id)).toEqual(['resend']);
+  });
+
+  // The old test was a count: "more found than on file". With one on file and one found it said
+  // nothing, even when the one found was a different message.
+  it('is not fooled by equal counts: one on record, a different one found', () => {
+    const p = project({ sends_on_file: [onFile({ gmail_id: 'older-message' })] });
+    expect(decideSends(p, input([sent({ gmail_id: 'newer-message' })]), NOW)?.payload.sent.map((x) => x.gmail_id)).toEqual(['newer-message']);
+  });
+
+  it('treats a second file in the same message as its own row, and the mailbox without regard to capitals', () => {
+    const p = project({ sends_on_file: [onFile()] });
+    const second = sent({ file: '225-900 Test Job - Option 2 Proposal.pdf' });
+    expect(decideSends(p, input([sent(), second]), NOW)?.payload.sent.map((x) => x.file)).toEqual(['225-900 Test Job - Option 2 Proposal.pdf']);
+    expect(decideSends(p, input([sent({ by: 'Matt@RadcliffCG.com' })]), NOW)).toBeNull();
+  });
+
+  it('counts sends as messages: two files in one e-mail are one send', () => {
+    expect(messageCount([sent(), sent({ file: '225-900 Test Job - Option 2 Proposal.pdf' })])).toBe(1);
+    expect(messageCount([sent(), sent({ gmail_id: 'resend' })])).toBe(2);
+    expect(messageCount([sent(), sent({ by: 'tony@radcliffcg.com' })])).toBe(2);
+  });
+
+  describe('in the day', () => {
+    const state: AppProject[] = [
+      project({ project_number: '225-905', name: 'Bid', status: 'estimating' }),
+      project({ project_number: '225-906', name: 'No folder yet', status: 'estimating' }),
+      project({ project_number: '225-907', name: 'Already on record', status: 'estimating',
+        sends_on_file: [{ by: 'matt@radcliffcg.com', gmail_id: '1a1cc7e22016b566', file: '225-907 Already on record - Proposal.pdf' }] }),
+    ];
+    const s = (job: string, name: string, over: Partial<SentProof> = {}) => sent({ job, file: `${job} ${name} - Proposal.pdf`, ...over });
+    const day = decideAll(state, [
+      { job: '225-905', workbooks: [workbook()], sends: [s('225-905', 'Bid'), s('225-905', 'Bid', { gmail_id: 'again', sent_at: '2026-12-21T19:08:46.000Z', file: '225-905 Bid - Proposal (1).pdf' })] },
+      { job: '225-906', workbooks: [], sends: [s('225-906', 'No folder yet')], sendsOnly: true },
+      { job: '225-907', workbooks: [], sends: [s('225-907', 'Already on record')] },
+      { job: '225-998', workbooks: [], sends: [s('225-998', 'Typo')], sendsOnly: true },
+    ], NOW);
+
+    it('lists the sends per job and loads nothing for a job that is not won', () => {
+      expect(day.sends.map((d) => d.job)).toEqual(['225-905', '225-906']);
+      expect(day.counts.newSends).toBe(3);
+      expect(day.load).toHaveLength(0);
+      expect(day.held).toHaveLength(0);
+      expect(day.waiting).toHaveLength(0);
+    });
+
+    it('does not count a job number seen only in the mail as a job folder', () => {
+      expect(day.counts.jobs).toBe(2);
+    });
+
+    it('names a job number the app does not have, and records nothing for it', () => {
+      expect(day.notInApp).toEqual([{ job: '225-998', files: ['225-998 Typo - Proposal.pdf'], latest: '2026-11-11T21:24:16.000Z' }]);
+      expect(day.sends.some((d) => d.job === '225-998')).toBe(false);
+    });
+
+    it('says in the report which proposals went on record, the newest send first in the wording', () => {
+      const text = renderReport(day, '2026-12-22', { '225-905': 'Bid', '225-906': 'No folder yet' });
+      expect(text).toContain('3 sent proposals put on record');
+      expect(text).toContain('## Proposals sent that were not on record yet (3 sends on 2 jobs)');
+      expect(text).toContain('- 225-905 Bid (estimating): Sent Dec 21, 2026 by Matt to robin.brandon@uchealth.com ("225-905 Bid - Proposal (1).pdf"), the latest of 2 sends.');
+      expect(text).toContain('Nothing else changes: no status, no next step.');
+      expect(text).toContain('## Sent proposals with a job number the app does not have (1)');
+      expect(text).toContain('- 225-998: "225-998 Typo - Proposal.pdf", last sent Nov 11, 2026');
+      expect(text).not.toContain('Nothing to do.');
+    });
+
+    it('stops naming an unknown job number after six weeks', () => {
+      const text = renderReport(day, '2027-02-01');
+      expect(text).not.toContain('a job number the app does not have');
     });
   });
 });
@@ -214,6 +344,9 @@ describe('estimate sync: the day', () => {
   it('sorts every job into one list', () => {
     expect(plan.counts).toMatchObject({ jobs: 6, wonInApp: 4, load: 1, held: 1, waiting: 1, changed: 0, unchanged: 0, hasEstimate: 1 });
     expect(plan.load[0].job).toBe('225-901');
+    // the send that lets 225-901 load is also put on the job's record
+    expect(plan.sends.map((d) => d.job)).toEqual(['225-901']);
+    expect(plan.notInApp).toEqual([]);
   });
 
   it('writes a report a person can act on, with a link to each sheet', () => {
