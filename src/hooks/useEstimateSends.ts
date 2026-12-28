@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { EstimateSend } from '@/utils/estimateSends';
 
-const COLUMNS = 'id, estimate_id, origin, sent_at, sent_by, to_addresses, cc_addresses, subject, attachment_name';
+const COLUMNS = 'id, estimate_id, origin, sent_at, sent_by, to_addresses, cc_addresses, subject, attachment_name, gmail_message_id';
 
 // estimate_sends is newer than the generated database types; this is the one place that reads it.
 type SendsQuery = {
