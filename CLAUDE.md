@@ -200,7 +200,7 @@ Always read full file contents (no truncation) before deploying via MCP. See `.c
 
 ## Database Migrations
 
-**414 sequential migrations** in `supabase/migrations/` (as of Dec 28, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
+**415 sequential migrations** in `supabase/migrations/` (as of Dec 28, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
 
 ### Critical Migration Rules
 
@@ -269,6 +269,7 @@ Compare to: `ls supabase/migrations/*.sql | wc -l`
 
 | `receipt_scan` | ✅ **ON globally** (Oct 27 2026, decided by Chris) | AI pre-fill of amount / vendor / date on Add Receipt (Rule 41). Pre-fill only, never gates Save. |
 | `time_entry_note_required` | ✅ **ON globally** (turned on by Chris, Dec 16 2026) | A note is required on a time entry for any work order and for job 225-065 (Rule 50). Never for sick, vacation or holiday time. Asked in a pop-up when left blank. |
+| `estimates_out` | ❌ **OFF globally**; ON for Chris's two accounts (Dec 28 2026) | The Estimates out page (`/estimates-out`, Sales) and the "Estimate sent" card on a job (Rule 56). Admin and manager only either way. |
 
 *(Two more DB rows exist: `quickbooks_integration` has zero code consumers — dormant; `google_drive_import` gates the Drive import.)*
 
@@ -2310,6 +2311,7 @@ estimate" once the proposal went out to the customer.
   and [docs/estimate-sync-functions.sql](docs/estimate-sync-functions.sql)): one row per message that carried an estimate (who sent
   it, when, to and cc, subject, attachment name, the message ids). `origin` is `mailbox` (found by the sync) or `app` (reserved for
   sending from RCG Work). Admin and manager can read it; there is no insert, update or delete policy: rows are written only by
+  (and, since Dec 28 2026, set aside only by `estimate_send_set_aside`, Rule 56)
   `estimate_sync_load`, `estimate_sync_record_sends` (which adds proof to an estimate already loaded from that sheet and never
   touches the estimate) and, since Dec 28 2026, `estimate_sends_record` (any job, Rule 55). Nothing calculates from it. Shown on a project's Estimates tab by
   [`EstimateSentLine`](src/components/estimates/EstimateSentLine.tsx) through [`useEstimateSends`](src/hooks/useEstimateSends.ts);
@@ -2419,12 +2421,51 @@ other, 29 the other way round).
 
 **Known wrong row, left for a person:** job 225-221 ("Psych Door Replacement") carries a May 11 2026 send of "225-221 UC 1st floor
 Rigeway Refresh - Proposal.pdf", 206 days before that job existed. The number on the file looks mistyped (225-121 is "UC 1st floor
-Business Center"). The rule cannot know that. It is not deleted: setting a send aside is a person's act and comes with the
-Estimates-out page.
+Business Center"). The rule cannot know that. It is not deleted: setting a send aside is a person's act (Rule 56: open the job's
+Estimates tab, "Set aside", say why).
 
 **Pitfalls:** don't write `estimate_sends` except through the three functions (and the future send-from-the-app function); don't
 make `estimate_id` required again or the FK cascading; don't judge "is this the estimate" anywhere else (the Python reader casts a
 wide net, the database decides); don't compare sends by count; don't let recording a send move a status, a stage or a next step.
+
+### 56. Estimates out: one page for every estimate that is out; a person can set a send aside (Dec 28 2026, behind `estimates_out`)
+
+Chris, Dec 27 2026: "one place in the app where I can see every estimate that is out and unanswered, including jobs with no lead and
+jobs not won yet", and, on an estimate sent more than once, "the later send should read as the current one, the follow-up count
+should start from it, every send should stay on record." Built on his "Do your best let's finish" (Dec 28). Readable SQL, checks and
+undo: [docs/estimates-out.sql](docs/estimates-out.sql) (migration `20261228041327_estimates_out`).
+
+- **"Out" is defined once, in the database.** `sales_estimates_out()` returns every construction job whose status is Estimating,
+  with its **current send** (the newest message not set aside), how many messages carried it, the days since, the newest contact
+  logged after it (`heard_at`: an e-mail in, a call, a text, a meeting or a site walk, on the job or on a lead linked to it) and
+  `quiet` (14 days or more since the later of the two). The 14 lives in that function and nowhere else; there is no 3 / 10 / 21 / 45
+  ladder. A job leaves the list only when its status changes, which follows Matt's sheet (Rule 46). The app works none of it out
+  again: [`estimatesOut.ts`](src/utils/estimatesOut.ts) only counts, filters and orders what the function returned.
+- **The page**, `/estimates-out` ([EstimatesOut.tsx](src/pages/EstimatesOut.tsx), Sales group, admin and manager): tiles are counts,
+  never dollars (Out, Quiet, Heard from since, No send on record) and a tap filters; the list rests on longest out first; jobs with
+  no send stay closed until asked for; a row opens the job's Estimates tab; Back keeps the tile, the search and the order. One
+  request, no live listener.
+- **On the job**: [`JobEstimateSendsCard`](src/components/estimates/JobEstimateSendsCard.tsx) sits at the top of the Estimates tab,
+  for a job with no estimate in the app as much as any other. It reads `estimate_sends` by JOB: the current send, the earlier ones
+  one tap away, the ones set aside with their reason, and a read-only list of what is logged on the job (the `lead_timeline` rows
+  whose target is the job; nothing showed them before). On the phone hub the Estimates row reads "Sent Oct 22, 2026 · second send".
+- **Setting a send aside is a person's act.** `estimate_send_set_aside(send_id, reason, restore)` takes a signed-in admin or manager
+  and a reason. A caller with no user (a job, the chat) is refused, and the service key cannot run it at all. It goes by MESSAGE
+  (every file that message carried), and writes a note on the job's timeline saying who did it and why. A send set aside stays on
+  record, so the daily job never records it again (`estimate_sync_state` reports it with `set_aside`); it is not the current send,
+  is not counted, and is not proof for loading an estimate (`estimate_sync_load` in the database, `liveProofsFor` in the planner).
+  Put back undoes it and is logged the same way.
+- **The flag** gates the page, the menu entry, the card and the hub line. Off, none of them asks the database for anything.
+- **Menu highlight**: an entry lights up on a whole path segment now (`/estimates` no longer lights up on `/estimates-out`).
+- **Nothing here acts** (Rule 44): no stage moves, nothing closes, no follow-up is set. A next step and an owner for a job with no
+  lead are a separate piece (call 2 of docs/ESTIMATES_OUT_REVIEW.md).
+
+**Pitfalls:** don't work out "current", "quiet" or the day counts in the app, and don't add a second number beside the 14; don't let
+anything but a signed-in person set a send aside, and never delete a send to correct it; don't show dollars on the tiles; don't
+put a live listener on the page; a new screen that shows sends reads `set_aside_at` and leaves those out
+(`summarizeSends` does); after any change under `scripts/estimate-sync/` rebuild the bundle in `rcg-gdrive-monitor` (Rule 53).
+Check: `scripts/mobile-harness/estimates-out.mjs`; unit tests `estimatesOut.test.ts`, `estimateSends.test.ts`,
+`estimateSyncDecide.test.ts`.
 
 ---
 
@@ -2508,6 +2549,7 @@ Set in Supabase Dashboard → Settings → Edge Functions → Secrets:
 | `.claude/settings.json` | Shared Claude Code settings: the database tools that run without an approval prompt (Rule 54) |
 | `docs/close-public-key-access.sql` | What the public key could reach, the SQL that closed it, checks, undo, and how to turn the AI assistant back on |
 | `docs/estimate-sends-one-record.sql` | Sends belong to the job (Rule 55): the table change, the one-time backfill, checks, undo |
+| `docs/estimates-out.sql` | Estimates out (Rule 56): the read function, setting a send aside, the flag, checks, undo |
 | `scripts/estimate-sync/proofCases.ts` | The one list of examples for "this e-mail is the estimate", checked against the planner and the database |
 | `supabase/FEATURE_FLAGS_STATUS.md` | Current feature flag states |
 | `DEV_CLEAN_RELOAD.md` | Clearing stale dev cache (service worker) |

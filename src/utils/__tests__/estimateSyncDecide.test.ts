@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  decideJob, decideAll, decideNoProof, decideSends, isProofOfSend, messageCount, renderReport,
+  decideJob, decideAll, decideNoProof, decideSends, isProofOfSend, liveProofsFor, messageCount, renderReport,
   type AppProject, type ParsedWorkbook, type SentProof, type SyncLine,
 } from '../../../scripts/estimate-sync/decide';
 import { PROOF_CASES, proofCasesSql } from '../../../scripts/estimate-sync/proofCases';
@@ -266,6 +266,36 @@ describe('estimate sync: a send goes on record for any job the app has (Dec 28 2
     const second = sent({ file: '225-900 Test Job - Option 2 Proposal.pdf' });
     expect(decideSends(p, input([sent(), second]), NOW)?.payload.sent.map((x) => x.file)).toEqual(['225-900 Test Job - Option 2 Proposal.pdf']);
     expect(decideSends(p, input([sent({ by: 'Matt@RadcliffCG.com' })]), NOW)).toBeNull();
+  });
+
+  describe('a send a person set aside in the app (Rule 56)', () => {
+    const aside = { ...onFile(), set_aside: true };
+
+    it('is not recorded again: it is still on record', () => {
+      expect(decideSends(project({ status: 'estimating', sends_on_file: [aside] }), input([sent()]), NOW)).toBeNull();
+    });
+
+    it('is not proof for loading the estimate, alone', () => {
+      const won = project({ sends_on_file: [aside] });
+      expect(decideJob(won, { job: '225-900', workbooks: [workbook()], sends: [sent()] })).toMatchObject({ action: 'held', reason: 'not_sent' });
+    });
+
+    it('leaves the other sends as proof, and goes with every file its message carried', () => {
+      const won = project({ sends_on_file: [aside] });
+      const again = sent({ gmail_id: 'resend', sent_at: '2026-12-01T15:00:00.000Z' });
+      const secondFile = sent({ file: '225-900 Test Job - Option 2 Proposal.pdf' });
+      const d = decideJob(won, { job: '225-900', workbooks: [workbook()], sends: [sent(), secondFile, again] });
+      expect(d.action).toBe('load');
+      expect(d.action === 'load' && d.payload.sent.map((x) => x.gmail_id)).toEqual(['resend']);
+      expect(liveProofsFor(won, '225-900', [sent({ by: 'Matt@RadcliffCG.com' })], NOW)).toEqual([]);
+    });
+
+    it('does not count as proof for an estimate already loaded', () => {
+      const loaded = project({ estimates: [estimate({ source_sheet_id: 'sheetAAAAAAAAAAAAAAAAAAAAAAAAAAA' })], sends_on_file: [aside] });
+      expect(decideNoProof(loaded, input([sent()]), NOW)).toMatchObject({ estimateNumber: '225-900-EST-01' });
+      const withAnother = project({ ...loaded, sends_on_file: [aside, onFile({ gmail_id: 'resend' })] });
+      expect(decideNoProof(withAnother, input([sent()]), NOW)).toBeNull();
+    });
   });
 
   it('counts sends as messages: two files in one e-mail are one send', () => {

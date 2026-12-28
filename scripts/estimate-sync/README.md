@@ -61,6 +61,8 @@ Pass `true` as a third argument for a dry run.
 | `noProof` | Loaded from a sheet, and no proof anywhere that it was sent. | A person: find the send, or take the draft out. |
 | `waiting` | Won job whose budget tab has no priced rows yet. | Nobody yet. |
 
+A send a person set aside in the app (Rule 56) stays on record and is reported by `estimate_sync_state()` with `set_aside: true`. The planner never records it again and does not take it as proof for loading an estimate (`liveProofsFor`); the database applies the same test.
+
 ## Files
 
 - `decide.ts`: the rules, with no file or network access. Tests: `src/utils/__tests__/estimateSyncDecide.test.ts`.

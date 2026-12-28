@@ -51,6 +51,21 @@ Resolution via `useDbFeatureFlag('time_entry_note_required')` (wrapped by `useTi
 ### Notes
 Corrected Dec 16 2026: the job is 225-065 (225-165 was given by mistake), and time off does not ask. G&A time (002-GA) does not ask either; add `'002-GA'` to the array above if it should. It is a screen rule: the admin weekly grid, CSV import and anything written outside the app are not covered, and nothing in the database enforces it.
 
+## Estimates out (Dec 2026)
+
+**Flag Name**: `estimates_out`
+**Status**: ❌ **OFF globally**; ON for Chris's two accounts (per-user overrides, Dec 28 2026).
+**Last Updated**: December 28, 2026
+
+| Flag | Controls |
+|---|---|
+| `estimates_out` | The **Estimates out** page (`/estimates-out`, Sales group): every job at Estimating with its current send, how many times it went out and how long ago. Also the "Estimate sent" card at the top of a job's Estimates tab (current send, earlier sends, set a send aside with a reason, put it back) and the "Sent ..." line on the phone job hub. Admin and manager only either way. Flag off = none of them is shown and none asks the database for anything. |
+
+Resolution via `useDbFeatureFlag('estimates_out')`; admin UI at `/settings/feature-flags`. Summary in CLAUDE.md Rule 56; SQL in [docs/estimates-out.sql](../docs/estimates-out.sql).
+
+### Rollout plan
+Chris looks at it first. Turn it on for everyone at `/settings/feature-flags` when the list reads right against the tracker.
+
 ## QuickBooks Integration
 
 **Flag Name**: `quickbooks_auto_sync`

@@ -60,6 +60,8 @@ export interface SendOnFile {
   by: string;
   gmail_id: string | null;
   file: string | null;
+  /** a person set this send aside in the app: it stays on record but is not the estimate (Rule 56) */
+  set_aside?: boolean;
 }
 
 export interface AppProject {
@@ -202,6 +204,19 @@ export function proofsFor(job: string, sends: SentProof[] | undefined, now?: num
   return (sends ?? []).filter((s) => isProofOfSend(job, s, now)).sort((a, b) => Date.parse(a.sent_at) - Date.parse(b.sent_at));
 }
 
+const messageKey = (by: string, gmailId: string | null | undefined) => `${String(by ?? '').toLowerCase()}|${gmailId ?? ''}`;
+
+/**
+ * Proof for a job, less any MESSAGE a person has set aside in the app (the wrong job's file, not the
+ * estimate). The message stays on record, so it is never recorded again; it just stops counting.
+ * The database applies the same test in estimate_sync_load.
+ */
+export function liveProofsFor(project: AppProject | undefined, job: string, sends: SentProof[] | undefined, now?: number): SentProof[] {
+  const proofs = proofsFor(job, sends, now);
+  const aside = new Set((project?.sends_on_file ?? []).filter((s) => s.set_aside && s.gmail_id).map((s) => messageKey(s.by, s.gmail_id)));
+  return aside.size ? proofs.filter((s) => !aside.has(messageKey(s.by, s.gmail_id))) : proofs;
+}
+
 export function decideJob(project: AppProject | undefined, input: JobInput): Decision {
   const job = input.job;
   if (!project) return { job, action: 'none', why: 'not_in_app' };
@@ -264,7 +279,7 @@ export function decideJob(project: AppProject | undefined, input: JobInput): Dec
   }
 
   // Was it sent? No proof the proposal went out to someone outside RCG, no load.
-  const sent = proofsFor(job, input.sends);
+  const sent = liveProofsFor(project, job, input.sends);
   if (sent.length === 0) {
     return { job, action: 'held', reason: 'not_sent', sheetId: w.sheetId,
       detail: 'The sheet adds up, but no sent proposal was found for this job number (a PDF named with the job number, from an RCG mailbox, to someone outside RCG).' };
@@ -313,8 +328,8 @@ export function decideNoProof(project: AppProject | undefined, input: JobInput, 
   if (!project) return null;
   const sourced = project.estimates.find((e) => e.source_sheet_id);
   if (!sourced || !sourced.source_sheet_id) return null;
-  const onFile = project.sends_on_file ? project.sends_on_file.length : sourced.sends ?? 0;
-  if (onFile > 0 || proofsFor(input.job, input.sends, now).length > 0) return null;
+  const onFile = project.sends_on_file ? project.sends_on_file.filter((s) => !s.set_aside).length : sourced.sends ?? 0;
+  if (onFile > 0 || liveProofsFor(project, input.job, input.sends, now).length > 0) return null;
   return { job: input.job, estimateNumber: sourced.number, estimateStatus: sourced.status, sheetId: sourced.source_sheet_id };
 }
 

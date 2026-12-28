@@ -1,10 +1,12 @@
 /**
- * Proof that an estimate went out (table estimate_sends, Rule 53). One row per message that
- * carried it: found in an RCG mailbox's Sent mail by the estimate sync, or sent from the app.
+ * Proof that an estimate went out (table estimate_sends, Rules 53 and 55). One row per file a message
+ * carried: found in an RCG mailbox's Sent mail by the estimate sync, or sent from the app. A send
+ * belongs to the JOB; the estimate is filled in when the job has one loaded from its sheet.
  */
 export interface EstimateSend {
   id: string;
-  estimate_id: string;
+  project_id?: string;
+  estimate_id: string | null;
   origin: 'mailbox' | 'app';
   sent_at: string;
   sent_by: string;
@@ -14,6 +16,9 @@ export interface EstimateSend {
   attachment_name: string | null;
   /** the message's id in the sender's mailbox; rows that share it are one message */
   gmail_message_id?: string | null;
+  /** a person set this send aside (Rule 56): it stays on record and stops counting as the estimate */
+  set_aside_at?: string | null;
+  set_aside_reason?: string | null;
 }
 
 const OWN = /@(radcliffcg\.com|radcliffconstructiongroup\.com|teamradcliff\.com)$/i;
@@ -36,6 +41,8 @@ export function outsideRecipients(send: { to_addresses: string[]; cc_addresses: 
 
 /** One message that carried the estimate. Two files in one message (two options) are one send. */
 export interface SentMessage {
+  /** one row of the message: the handle for setting the whole message aside or putting it back */
+  id: string;
   sent_at: string;
   sent_by: string;
   to_addresses: string[];
@@ -43,6 +50,9 @@ export interface SentMessage {
   subject: string | null;
   /** every estimate file the message carried, in the order they were recorded */
   files: string[];
+  /** when a person set it aside, and why; null for a send that counts */
+  set_aside_at: string | null;
+  set_aside_reason: string | null;
 }
 
 export interface SendSummary {
@@ -75,14 +85,21 @@ export function sentMessages(sends: EstimateSend[] | undefined | null): SentMess
     const at = byKey.get(key);
     if (at) {
       if (s.attachment_name && !at.files.includes(s.attachment_name)) at.files.push(s.attachment_name);
+      if (s.set_aside_at && !at.set_aside_at) { at.set_aside_at = s.set_aside_at; at.set_aside_reason = s.set_aside_reason ?? null; }
       continue;
     }
     byKey.set(key, {
-      sent_at: s.sent_at, sent_by: s.sent_by, to_addresses: s.to_addresses ?? [], cc_addresses: s.cc_addresses ?? [],
+      id: s.id, sent_at: s.sent_at, sent_by: s.sent_by, to_addresses: s.to_addresses ?? [], cc_addresses: s.cc_addresses ?? [],
       subject: s.subject, files: s.attachment_name ? [s.attachment_name] : [],
+      set_aside_at: s.set_aside_at ?? null, set_aside_reason: s.set_aside_reason ?? null,
     });
   }
   return [...byKey.values()];
+}
+
+/** The sends a person set aside, newest first. They stay on record and count for nothing. */
+export function setAsideMessages(sends: EstimateSend[] | undefined | null): SentMessage[] {
+  return sentMessages(sends).filter((m) => m.set_aside_at).reverse();
 }
 
 /**
@@ -91,7 +108,8 @@ export function sentMessages(sends: EstimateSend[] | undefined | null): SentMess
  * "the later send should read as the current one ... Every send should stay on record."
  */
 export function summarizeSends(sends: EstimateSend[] | undefined | null): SendSummary | null {
-  const messages = sentMessages(sends);
+  // A send a person set aside is not the estimate: it is neither the current one nor counted.
+  const messages = sentMessages(sends).filter((m) => !m.set_aside_at);
   if (messages.length === 0) return null;
   const current = messages[messages.length - 1];
   const all = outsideRecipients(current);
