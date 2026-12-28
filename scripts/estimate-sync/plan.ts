@@ -7,6 +7,9 @@
  *
  * --sent is the list of sent proposals (rcg-gdrive-monitor tools/estimate_sent_mail.py). Without it nothing can
  * be loaded: every job that would load is held as "not sent".
+ *
+ * plan.sends lists, for EVERY job the app has (won or not), the sends that are not on record yet; the
+ * runner hands each to estimate_sends_record(). A job number seen only in the mail is included.
  */
 import * as fs from 'fs';
 import * as path from 'path';
@@ -115,6 +118,12 @@ async function main() {
     }
     inputs.push({ job: p.number, workbooks, sends: sendsByJob.get(p.number) });
   }
+  // A sent proposal whose job has no folder in the pull is still a send to record (or to report, when
+  // the app has no such job). Nothing about loading is decided for it.
+  const inPull = new Set(inputs.map((i) => i.job));
+  for (const [job, sends] of sendsByJob) {
+    if (!inPull.has(job)) inputs.push({ job, workbooks: [], sends, sendsOnly: true });
+  }
 
   const plan = decideAll(state, inputs);
   const day = (arg('day') || new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }));
@@ -127,7 +136,7 @@ async function main() {
   const builtFrom = process.env.ESTIMATE_SYNC_BUILD ? JSON.parse(process.env.ESTIMATE_SYNC_BUILD) : null;
   fs.writeFileSync(path.join(outDir, 'plan.json'), JSON.stringify({ day, pulled_at: pull.pulled_at ?? null, builtFrom, mailboxes, mailErrors, names, ...plan }, null, 1));
   fs.writeFileSync(path.join(outDir, `Estimate sync - ${day}.md`), report);
-  console.log(`workbooks read ${read} | won jobs in the app ${plan.counts.wonInApp} | load ${plan.counts.load} | changed ${plan.counts.changed} | held ${plan.counts.held} | waiting ${plan.counts.waiting} | unchanged ${plan.counts.unchanged} | has an estimate ${plan.counts.hasEstimate} | proof to record ${plan.record.length} | no proof ${plan.noProof.length}`);
+  console.log(`workbooks read ${read} | won jobs in the app ${plan.counts.wonInApp} | load ${plan.counts.load} | changed ${plan.counts.changed} | held ${plan.counts.held} | waiting ${plan.counts.waiting} | unchanged ${plan.counts.unchanged} | has an estimate ${plan.counts.hasEstimate} | new sends ${plan.counts.newSends} on ${plan.sends.length} jobs | job number not in the app ${plan.notInApp.length} | no proof ${plan.noProof.length}`);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

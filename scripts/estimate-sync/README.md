@@ -7,6 +7,10 @@ An estimate goes into the app from a sheet only when its lines add up to the she
 **draft**, with a link back to the sheet. Everything else is listed for a person. Nothing already in the app
 is ever rewritten.
 
+Separately, and for **every job the app has, won or not**, a proposal found in Sent mail is put on the job's
+record (`estimate_sends`, Rule 55). That is the one record of when an estimate went out. Recording a send
+changes nothing else: no status, no next step.
+
 ## It runs by itself
 
 Every day at 5:45 AM Eastern: `.github/workflows/estimate-sync.yml` in `rcg-gdrive-monitor` (started by the
@@ -52,20 +56,27 @@ Pass `true` as a third argument for a dry run.
 | `load` | Sheet adds up on cost and contract; the job is won and has no estimate. | The sync loads it as a draft. |
 | `changed` | The estimate part of the sheet now says something else (its Total Cost moved, or it no longer adds up). | A person: the app's estimate is not touched. |
 | `held` | Sheet does not add up, contract differs, two workbooks, a $0 estimate in the app, or no proof the proposal was sent. | A person. |
-| `record` | New proof of sending found for an estimate already loaded. | The sync records it (`estimate_sync_record_sends`). |
+| `sends` | Proposals found in Sent mail that are not on the job's record yet. Any job the app has, whatever its status. | The sync records them (`estimate_sends_record`). |
+| `notInApp` | A sent proposal whose job number the app has no project for (a new job not in yet, or a mistyped number). | Nobody, unless it stays: then a person looks at the file name. Listed for six weeks. |
 | `noProof` | Loaded from a sheet, and no proof anywhere that it was sent. | A person: find the send, or take the draft out. |
 | `waiting` | Won job whose budget tab has no priced rows yet. | Nobody yet. |
+
+A send a person set aside in the app (Rule 56) stays on record and is reported by `estimate_sync_state()` with `set_aside: true`. The planner never records it again and does not take it as proof for loading an estimate (`liveProofsFor`); the database applies the same test.
 
 ## Files
 
 - `decide.ts`: the rules, with no file or network access. Tests: `src/utils/__tests__/estimateSyncDecide.test.ts`.
+- `proofCases.ts`: the ONE list of examples for "this e-mail is the estimate". The tests run it through
+  `isProofOfSend()`; `npx tsx scripts/estimate-sync/print-proof-cases-sql.ts` prints a query that runs it
+  through the database's copy of the rule (no rows back = the two agree). Change the rule by adding a case first.
 - `plan.ts`: reads the workbooks with the app's import code and calls `decide.ts`.
 - `run.mjs`: bundles and runs `plan.ts` (esbuild ships with Vite; no dependency added).
 - `build-bundle.mjs`: the same bundle as one file for the daily cloud job.
 - `supabaseStub.ts`: stands in for the browser Supabase client, so the planner cannot reach the database.
-- Database side: `docs/estimate-sync-functions.sql`, `docs/estimate-sends.sql`.
+- Database side: `docs/estimate-sync-functions.sql`, `docs/estimate-sends.sql`, `docs/estimate-sends-one-record.sql`.
 
 ## Removing a loaded estimate
 
-`delete from estimates where id = '<id>' and status = 'draft';` Its lines go with it. The first batch
+`delete from estimates where id = '<id>' and status = 'draft';` Its lines go with it. The record of its sends
+stays on the job (since Dec 28 2026). The first batch
 (19 estimates, Dec 22 2026) all carry `source_checked_at = '2026-12-22T18:02:00Z'`.
