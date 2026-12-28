@@ -59,7 +59,7 @@ Corrected Dec 16 2026: the job is 225-065 (225-165 was given by mistake), and ti
 
 | Flag | Controls |
 |---|---|
-| `estimates_out` | The **Estimates out** page (`/estimates-out`, Sales group): every job at Estimating with its current send, how many times it went out and how long ago. Also the "Estimate sent" card at the top of a job's Estimates tab (current send, earlier sends, set a send aside with a reason, put it back) and the "Sent ..." line on the phone job hub. Admin and manager only either way. Flag off = none of them is shown and none asks the database for anything. |
+| `estimates_out` | The **Estimates out** page (`/estimates-out`, Sales group): every job at Estimating with its current send, how many times it went out and how long ago. Also the "Estimate sent" card at the top of a job's Estimates tab (current send, earlier sends, set a send aside with a reason, put it back) and the "Sent ..." line on the phone job hub. Also the job's "Next step" card (next step, due date, owner, Log touch) for a job with no lead (Rule 57). Admin and manager only either way. Flag off = none of them is shown and none asks the database for anything. |
 
 Resolution via `useDbFeatureFlag('estimates_out')`; admin UI at `/settings/feature-flags`. Summary in CLAUDE.md Rule 56; SQL in [docs/estimates-out.sql](../docs/estimates-out.sql).
 

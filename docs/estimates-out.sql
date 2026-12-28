@@ -92,6 +92,7 @@ GRANT EXECUTE ON FUNCTION public.estimate_send_set_aside(uuid, text, boolean) TO
 --      heard_at       the newest logged contact AFTER the current send: an e-mail in, a call, a text, a
 --                     meeting or a site walk, on the job or on a lead linked to it. Only what is logged.
 --      quiet          14 days or more since the later of the current send and heard_at
+--      next_step      who follows it up and when (added Dec 28 2026, docs/job-next-step.sql, Rule 57)
 --    A job leaves this list only when its status stops being Estimating (Matt's sheet, Rule 46).
 --    The one number (14) lives here; the page and the mail check read it, they do not restate it.
 -- ---------------------------------------------------------------------------------------------------
@@ -152,7 +153,9 @@ BEGIN
       'quiet', COALESCE(v_today - (GREATEST(c.sent_at, h.heard_at) AT TIME ZONE 'America/New_York')::date >= c_quiet_days, false),
       'lead', (SELECT jsonb_build_object('id', b.id, 'name', b.name, 'stage', b.stage)
                FROM public.branch_bid_projects l JOIN public.branch_bids b ON b.id = l.branch_bid_id
-               WHERE l.project_id = j.id AND b.deleted_at IS NULL ORDER BY l.created_at LIMIT 1)
+               WHERE l.project_id = j.id AND b.deleted_at IS NULL ORDER BY l.created_at LIMIT 1),
+      -- who follows it up and when: the job's own next step, else an open linked lead's (Rule 57)
+      'next_step', public.sales_job_next_step(j.id)->'step'
     ) ORDER BY c.sent_at NULLS LAST, j.project_number), '[]'::jsonb)
   INTO v_jobs
   FROM jobs j

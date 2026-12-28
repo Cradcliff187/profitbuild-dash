@@ -200,7 +200,7 @@ Always read full file contents (no truncation) before deploying via MCP. See `.c
 
 ## Database Migrations
 
-**415 sequential migrations** in `supabase/migrations/` (as of Dec 28, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
+**416 sequential migrations** in `supabase/migrations/` (as of Dec 28, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
 
 ### Critical Migration Rules
 
@@ -269,7 +269,7 @@ Compare to: `ls supabase/migrations/*.sql | wc -l`
 
 | `receipt_scan` | ✅ **ON globally** (Oct 27 2026, decided by Chris) | AI pre-fill of amount / vendor / date on Add Receipt (Rule 41). Pre-fill only, never gates Save. |
 | `time_entry_note_required` | ✅ **ON globally** (turned on by Chris, Dec 16 2026) | A note is required on a time entry for any work order and for job 225-065 (Rule 50). Never for sick, vacation or holiday time. Asked in a pop-up when left blank. |
-| `estimates_out` | ❌ **OFF globally**; ON for Chris's two accounts (Dec 28 2026) | The Estimates out page (`/estimates-out`, Sales) and the "Estimate sent" card on a job (Rule 56). Admin and manager only either way. |
+| `estimates_out` | ❌ **OFF globally**; ON for Chris's two accounts (Dec 28 2026) | The Estimates out page (`/estimates-out`, Sales), the "Estimate sent" card on a job (Rule 56) and the job's "Next step" card with Log touch (Rule 57). Admin and manager only either way. |
 
 *(Two more DB rows exist: `quickbooks_integration` has zero code consumers — dormant; `google_drive_import` gates the Drive import.)*
 
@@ -2458,7 +2458,7 @@ undo: [docs/estimates-out.sql](docs/estimates-out.sql) (migration `2026122804132
 - **The flag** gates the page, the menu entry, the card and the hub line. Off, none of them asks the database for anything.
 - **Menu highlight**: an entry lights up on a whole path segment now (`/estimates` no longer lights up on `/estimates-out`).
 - **Nothing here acts** (Rule 44): no stage moves, nothing closes, no follow-up is set. A next step and an owner for a job with no
-  lead are a separate piece (call 2 of docs/ESTIMATES_OUT_REVIEW.md).
+  lead are Rule 57.
 
 **Pitfalls:** don't work out "current", "quiet" or the day counts in the app, and don't add a second number beside the 14; don't let
 anything but a signed-in person set a send aside, and never delete a send to correct it; don't show dollars on the tiles; don't
@@ -2466,6 +2466,36 @@ put a live listener on the page; a new screen that shows sends reads `set_aside_
 (`summarizeSends` does); after any change under `scripts/estimate-sync/` rebuild the bundle in `rcg-gdrive-monitor` (Rule 53).
 Check: `scripts/mobile-harness/estimates-out.mjs`; unit tests `estimatesOut.test.ts`, `estimateSends.test.ts`,
 `estimateSyncDecide.test.ts`.
+
+### 57. A job with no lead gets its own next step and owner; a touch can be logged on a job (Dec 28 2026, behind `estimates_out`)
+
+Call 2 of docs/ESTIMATES_OUT_REVIEW.md, taken as that review recommended on Chris's "Do your best let's finish" (Dec 28). Only 2 of
+the 73 jobs at Estimating are linked to a lead, so "who follows this up, and when" had nowhere to live for the other 71. Readable
+SQL, checks and undo: [docs/job-next-step.sql](docs/job-next-step.sql) (migration `20261228044423_job_next_step`).
+
+- **Where it lives**: `job_next_steps`, ONE ROW PER JOB (next step, due date, owner). Not on `projects` (field workers read project
+  rows, and every write there fires the project triggers) and not on a made-up lead (Rule 45). Admin and manager can read it; it has
+  no write policy and is written only by `sales_set_job_next_step(project_id, text, due_date, owner_user_id, written_by)`. All three
+  values are given each time; all three empty removes the row.
+- **A person writes every value** (Rule 44). The function takes the app and the Sales chat (it records what a person said) and
+  **refuses the mail check by name**: call 3 was "the mail check keeps proposing", so its writer name cannot set a next step here.
+  Nothing sets a date on a clock.
+- **One rule for which next step a job shows**, in `sales_job_next_step(project_id)`: the job's own when it has one, otherwise the
+  next step of an OPEN lead linked to it (`on: 'lead'`), otherwise none. `state` (overdue, due today) is derived there from the due
+  date. The Estimates out list carries the same answer as each job's `next_step`; the app does not work it out again.
+- **On the job**: [`JobNextStepCard`](src/components/estimates/JobNextStepCard.tsx) under the Estimate sent card: the step, its due
+  mark, the owner, Edit, Done (clears the step, keeps the owner, opens Log touch) and **Log touch**, which writes one
+  `lead_timeline` row whose target is the job (same table and shape as a touch on a lead) and saves the next step typed with it.
+  A job with an open lead keeps its follow-up on the lead: the card shows it, says so, links to the lead and edits nothing.
+- **On the Estimates out page**: a fifth tile, Follow-up due (overdue or due today); each row says "Next: ... · due · who", or "No
+  next step"; an order by follow-up date. A reply, call or meeting logged on the job is what "Heard from since" and "quiet" read.
+- `sales_set_next_step` (Rule 46) is unchanged and is still for leads.
+
+**Pitfalls:** don't put a next step on `projects`, and don't make a lead to hold one; don't write `job_next_steps` except through
+the function; don't let an unattended job set a next step (the mail check is refused, and a new one must be refused the same way);
+don't show a job's own step and its lead's step side by side (one rule, one answer); don't clear what was typed before the save is
+known to have worked (Gotcha #89); the dialogs with a text box stay pinned near the top on a phone (Rule 50's lesson).
+Checks: `scripts/mobile-harness/job-next-step.mjs`, `estimates-out.mjs`; unit tests `estimatesOut.test.ts`.
 
 ---
 
@@ -2550,6 +2580,7 @@ Set in Supabase Dashboard → Settings → Edge Functions → Secrets:
 | `docs/close-public-key-access.sql` | What the public key could reach, the SQL that closed it, checks, undo, and how to turn the AI assistant back on |
 | `docs/estimate-sends-one-record.sql` | Sends belong to the job (Rule 55): the table change, the one-time backfill, checks, undo |
 | `docs/estimates-out.sql` | Estimates out (Rule 56): the read function, setting a send aside, the flag, checks, undo |
+| `docs/job-next-step.sql` | A next step and an owner for a job with no lead (Rule 57): the table, the two functions, checks, undo |
 | `scripts/estimate-sync/proofCases.ts` | The one list of examples for "this e-mail is the estimate", checked against the planner and the database |
 | `supabase/FEATURE_FLAGS_STATUS.md` | Current feature flag states |
 | `DEV_CLEAN_RELOAD.md` | Clearing stale dev cache (service worker) |

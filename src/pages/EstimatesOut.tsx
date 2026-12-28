@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
-import { ChevronRight, Clock, MailQuestion, MessageCircleReply, RefreshCw, Send } from 'lucide-react';
+import { CalendarClock, ChevronRight, Clock, MailQuestion, MessageCircleReply, RefreshCw, Send } from 'lucide-react';
 import { PageHeader } from '@/components/ui/page-header';
 import { MobilePageWrapper } from '@/components/ui/mobile-page-wrapper';
 import { BrandedLoader } from '@/components/ui/branded-loader';
@@ -16,6 +16,7 @@ import { useDbFeatureFlag } from '@/hooks/useDbFeatureFlag';
 import { useEstimatesOut } from '@/hooks/useEstimatesOut';
 import { useRoles } from '@/contexts/RoleContext';
 import { ordinalWord, outsideRecipients, senderName } from '@/utils/estimateSends';
+import { describeDue } from '@/utils/leadAttention';
 import {
   DEFAULT_OUT_FILTERS,
   daysLabel,
@@ -88,6 +89,7 @@ export default function EstimatesOut() {
   const tiles: { key: OutView; label: string; value: number; icon: typeof Send; tone: string; title: string }[] = [
     { key: 'out', label: 'Out', value: counts.out, icon: Send, tone: 'text-primary', title: 'Jobs at Estimating with a proposal sent' },
     { key: 'quiet', label: `Quiet ${quietDays} days or more`, value: counts.quiet, icon: Clock, tone: 'text-warning', title: `Nothing sent and nothing logged for ${quietDays} days or more` },
+    { key: 'due', label: 'Follow-up due', value: counts.due, icon: CalendarClock, tone: 'text-destructive', title: 'A next step that is overdue or due today' },
     { key: 'heard', label: 'Heard from since', value: counts.heard, icon: MessageCircleReply, tone: 'text-primary', title: 'A reply, call or meeting logged after the current send' },
     { key: 'no_send', label: 'No send on record', value: counts.noSend, icon: MailQuestion, tone: 'text-muted-foreground', title: 'Jobs at Estimating with no proposal on record' },
   ];
@@ -112,8 +114,8 @@ export default function EstimatesOut() {
 
       <div className="space-y-2">
         {/* Counts, never dollars. Tap a tile to see those jobs; tap it again to go back to everything out. */}
-        <div className="grid grid-cols-2 gap-1.5 sm:gap-2 md:grid-cols-4">
-          {tiles.map((t) => {
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 sm:gap-2 lg:grid-cols-5">
+          {tiles.map((t, i) => {
             const Icon = t.icon;
             const active = view === t.key;
             return (
@@ -125,6 +127,8 @@ export default function EstimatesOut() {
                 onClick={() => pickView(t.key)}
                 className={cn(
                   'min-h-[56px] rounded-lg border bg-card p-3 text-left transition-colors hover:bg-accent/50',
+                  // five tiles in two columns on a phone: the last one takes the full row
+                  i === tiles.length - 1 && tiles.length % 2 === 1 && 'col-span-2 sm:col-span-1',
                   active && 'border-primary ring-1 ring-primary/40',
                 )}
               >
@@ -152,7 +156,7 @@ export default function EstimatesOut() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">
             {rows.length} {rows.length === 1 ? 'job' : 'jobs'}
-            {noSendView ? ' with no send on record' : view === 'quiet' ? ' quiet' : view === 'heard' ? ' heard from since the send' : ' out'}
+            {noSendView ? ' with no send on record' : view === 'quiet' ? ' quiet' : view === 'heard' ? ' heard from since the send' : view === 'due' ? ' with a follow-up due' : ' out'}
             {data?.as_of ? ` · as of ${format(new Date(data.as_of), 'h:mm a')}` : ''}
           </p>
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -165,6 +169,7 @@ export default function EstimatesOut() {
             >
               <option value="longest">{noSendView ? 'Newest job first' : 'Longest out first'}</option>
               <option value="newest">{noSendView ? 'Oldest job first' : 'Most recently sent first'}</option>
+              <option value="due">Follow-up due first</option>
               <option value="job">Job number</option>
             </NativeSelect>
           </label>
@@ -190,7 +195,7 @@ export default function EstimatesOut() {
             <div className="hidden grid-cols-[minmax(0,2.2fr)_minmax(0,2.2fr)_minmax(0,1.6fr)_11rem] gap-x-4 border-b bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground md:grid">
               <span>Job</span>
               <span>{noSendView ? 'On record' : 'Current send'}</span>
-              <span>{noSendView ? 'Lead' : 'Sent to'}</span>
+              <span>{noSendView ? 'Next step' : 'Sent to, and next step'}</span>
               <span className="text-right">{noSendView ? 'Job added' : 'Out'}</span>
             </div>
             <ul aria-label={noSendView ? 'Jobs with no send on record' : 'Estimates out'} className="divide-y">
@@ -261,6 +266,7 @@ function OutRow({ job, onOpen }: { job: EstimateOutJob; onOpen: () => void }) {
             </p>
           ) : null}
           {job.lead && <p className="truncate">Lead: {job.lead.name}</p>}
+          <NextStepLine job={job} />
         </div>
 
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 md:justify-end">
@@ -277,5 +283,20 @@ function OutRow({ job, onOpen }: { job: EstimateOutJob; onOpen: () => void }) {
         </div>
       </button>
     </li>
+  );
+}
+
+/** Who follows it up and when. Says so plainly when nobody is down for it. */
+function NextStepLine({ job }: { job: EstimateOutJob }) {
+  const step = job.next_step;
+  if (!step) return job.sent_at ? <p className="truncate">No next step</p> : null;
+  const due = describeDue(step.due);
+  return (
+    <p className={cn('truncate', step.state === 'overdue' && 'font-medium text-destructive', step.state === 'due_today' && 'font-medium text-primary')}>
+      Next: {step.text || 'Follow up'}
+      {due ? ` · ${due}` : ''}
+      {step.owner_name ? ` · ${step.owner_name.split(' ')[0]}` : ''}
+      {step.on === 'lead' ? ' (on the lead)' : ''}
+    </p>
   );
 }

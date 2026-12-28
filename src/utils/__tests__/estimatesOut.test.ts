@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  DEFAULT_OUT_FILTERS, daysLabel, distinctValues, filterEstimatesOut, inOutView, matchesOutFilters, sortEstimatesOut,
-  summarizeEstimatesOut, type EstimateOutJob,
+  DEFAULT_OUT_FILTERS, daysLabel, distinctValues, filterEstimatesOut, followUpDue, inOutView, matchesOutFilters, sortEstimatesOut,
+  summarizeEstimatesOut, type EstimateOutJob, type JobNextStep,
 } from '../estimatesOut';
 
 const job = (over: Partial<EstimateOutJob> = {}): EstimateOutJob => ({
@@ -26,8 +26,8 @@ describe('estimates out: the counts on the tiles', () => {
   ];
 
   it('counts jobs, never dollars: out, quiet, heard from since, no send on record', () => {
-    expect(summarizeEstimatesOut(jobs)).toEqual({ out: 3, quiet: 2, heard: 1, noSend: 2 });
-    expect(summarizeEstimatesOut(undefined)).toEqual({ out: 0, quiet: 0, heard: 0, noSend: 0 });
+    expect(summarizeEstimatesOut(jobs)).toEqual({ out: 3, quiet: 2, heard: 1, due: 0, noSend: 2 });
+    expect(summarizeEstimatesOut(undefined)).toEqual({ out: 0, quiet: 0, heard: 0, due: 0, noSend: 0 });
   });
 
   it('a job with no send is never "out", "quiet" or "heard from"', () => {
@@ -36,7 +36,7 @@ describe('estimates out: the counts on the tiles', () => {
     expect(inOutView(odd, 'quiet')).toBe(false);
     expect(inOutView(odd, 'heard')).toBe(false);
     expect(inOutView(odd, 'no_send')).toBe(true);
-    expect(summarizeEstimatesOut([odd])).toEqual({ out: 0, quiet: 0, heard: 0, noSend: 1 });
+    expect(summarizeEstimatesOut([odd])).toEqual({ out: 0, quiet: 0, heard: 0, due: 0, noSend: 1 });
   });
 
   it('takes "quiet" from the database and does not work it out again', () => {
@@ -97,5 +97,36 @@ describe('estimates out: the list', () => {
     expect(daysLabel(1)).toBe('1 day');
     expect(daysLabel(66)).toBe('66 days');
     expect(daysLabel(null)).toBe('');
+  });
+});
+
+describe('estimates out: who follows it up (Rule 57)', () => {
+  const step = (over: Partial<JobNextStep> = {}): JobNextStep => ({
+    text: 'Call to ask where it stands', due: '2026-12-24', owner_user_id: 'u1', owner_name: 'Matt Radcliff', on: 'job', state: 'overdue', ...over,
+  });
+  const overdue = job({ project_id: 'p1', project_number: '225-182', next_step: step() });
+  const today = job({ project_id: 'p2', project_number: '225-210', next_step: step({ due: '2026-12-28', state: 'due_today' }) });
+  const later = job({ project_id: 'p3', project_number: '225-192', sent_at: '2026-10-16T10:50:55.000Z', next_step: step({ due: '2027-01-05', state: null, on: 'lead' }) });
+  const none = job({ project_id: 'p4', project_number: '225-199', sent_at: '2026-09-01T10:00:00.000Z', next_step: null });
+  const older = job({ project_id: 'p5', project_number: '225-150', sent_at: '2026-08-01T10:00:00.000Z' }); // a database that does not report it yet
+  const all = [later, none, today, overdue, older];
+
+  it('counts a follow-up as due when the database says overdue or due today, and only then', () => {
+    expect(all.map(followUpDue)).toEqual([false, false, true, true, false]);
+    expect(summarizeEstimatesOut(all).due).toBe(2);
+    expect(filterEstimatesOut(all, 'due', DEFAULT_OUT_FILTERS, 'due').map((j) => j.project_number)).toEqual(['225-182', '225-210']);
+  });
+
+  it('does not work the due state out again from the date', () => {
+    // a date in the past with no state from the database is not shown as due
+    expect(followUpDue(job({ next_step: step({ due: '2020-01-01', state: null }) }))).toBe(false);
+  });
+
+  it('orders by follow-up date, with jobs nobody is down for last, longest out first among those', () => {
+    expect(sortEstimatesOut(all, 'due').map((j) => j.project_number)).toEqual(['225-182', '225-210', '225-192', '225-150', '225-199']);
+  });
+
+  it('a follow-up on a job with no send does not count on the Out tiles', () => {
+    expect(summarizeEstimatesOut([noSend({ next_step: step() })]).due).toBe(0);
   });
 });
