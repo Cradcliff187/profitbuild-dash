@@ -237,7 +237,13 @@ for (const [label, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     await dialog.locator('textarea').fill('Sent to the wrong address');
     const size = await confirmBtn.boundingBox();
     check(`${tag}: the dialog's buttons are thumb-sized`, !!size && size.height >= 44, `${Math.round(size?.height ?? 0)}px`);
-    if (label === 'phone') await shot(page, `${label}-job-dialog-${mode.replace(/ /g, '-')}`);
+    if (label === 'phone') {
+      // the keyboard takes roughly the bottom 40% of a phone: the whole dialog, buttons included, must sit above it
+      const box = await dialog.boundingBox();
+      const vh = page.viewportSize().height;
+      check(`${tag}: the dialog sits in the top of the screen, clear of the keyboard`, !!box && box.y + box.height <= vh * 0.6, `bottom edge at ${Math.round(((box?.y ?? 0) + (box?.height ?? 0)) / vh * 100)}% of the screen`);
+      await shot(page, `${label}-job-dialog-${mode.replace(/ /g, '-')}`);
+    }
     // A double tap on a save that works is one request. A failed save may be tried again, so that case taps once.
     if (mode === 'save fails') await confirmBtn.click(); else await confirmBtn.dblclick({ delay: 30 }).catch(() => {});
     await page.waitForTimeout(900);

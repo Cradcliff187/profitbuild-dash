@@ -171,7 +171,8 @@ export function JobEstimateSendsCard({ projectId, className }: { projectId: stri
       </CardContent>
 
       <Dialog open={!!asking} onOpenChange={(open) => { if (!open && !saving) setAsking(null); }}>
-        <DialogContent className="sm:max-w-md">
+        {/* Pinned near the top, not centred: on a phone the keyboard covers the bottom half (Rule 50's lesson). */}
+        <DialogContent className="top-[max(6vh,calc(env(safe-area-inset-top)+0.75rem))] translate-y-0 sm:top-[18vh] sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Set this send aside?</DialogTitle>
             <DialogDescription>
