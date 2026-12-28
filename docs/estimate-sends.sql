@@ -8,8 +8,13 @@
 -- Many rows per estimate are normal: a resend, a revised proposal, more than one recipient list.
 --
 -- Nothing calculates from this table. Readable by admin and manager; written only by the
--- SECURITY DEFINER functions (estimate_sync_load, estimate_sync_record_sends) - there is no
--- insert, update or delete policy on purpose. Apply BEFORE docs/estimate-sync-functions.sql.
+-- SECURITY DEFINER functions (estimate_sync_load, estimate_sync_record_sends, estimate_sends_record) -
+-- there is no insert, update or delete policy on purpose. Apply BEFORE docs/estimate-sync-functions.sql.
+--
+-- CHANGED Dec 28 2026 (docs/estimate-sends-one-record.sql): a send now belongs to the JOB. The table as
+-- it stands has project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE; estimate_id is optional
+-- and ON DELETE SET NULL; the unique index is on (project_id, sent_by, gmail_message_id, attachment_name).
+-- What follows is the table as first created on Dec 22 2026.
 
 CREATE TABLE IF NOT EXISTS public.estimate_sends (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

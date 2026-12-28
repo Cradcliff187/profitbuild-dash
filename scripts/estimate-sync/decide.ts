@@ -13,7 +13,14 @@
  * could be Tony's email, it could be Chris's email"): no proof that the proposal went out, no load.
  * Proof = a sent message from an RCG mailbox, to someone outside RCG, carrying a PDF named with the
  * job number that says Proposal or Estimate. isProofOfSend() here and estimate_sync_valid_sends()
- * in the database are the same rule; keep them in step.
+ * in the database are the same rule; keep them in step. proofCases.ts is the one list of examples
+ * both are checked against.
+ *
+ * Changed Dec 28 2026 (Chris, Dec 27: "one record of when it went out ... including jobs with no
+ * lead and jobs not won yet"): a send is recorded for ANY job the app has, won or not (plan.sends,
+ * written by estimate_sends_record). Loading an estimate is still for won jobs only. Sends are
+ * compared by message, not by count. And the rule takes RCG's name for a revised proposal,
+ * "... - Revised 12_4_2026.pdf" (the word Revised followed by a date), which it missed on 225-202.
  */
 
 export const WON_STATUSES = ['approved', 'in_progress', 'complete'] as const;
@@ -48,12 +55,21 @@ export interface SentProof {
   message_id?: string;
 }
 
+/** One row of estimate_sends as the app reports it: which message, from which mailbox, which file. */
+export interface SendOnFile {
+  by: string;
+  gmail_id: string | null;
+  file: string | null;
+}
+
 export interface AppProject {
   project_number: string;
   project_id: string;
   name: string | null;
   status: string;
   estimates: AppEstimate[];
+  /** every send on record for the job, whatever its status (absent from an older database) */
+  sends_on_file?: SendOnFile[];
 }
 
 export interface SyncLine {
@@ -103,6 +119,8 @@ export interface JobInput {
   workbooks: ParsedWorkbook[];
   /** sent proposals found for this job number in the RCG mailboxes that were read */
   sends?: SentProof[];
+  /** a job number seen only in the mail (no folder was read): its sends are recorded, nothing else is decided */
+  sendsOnly?: boolean;
 }
 
 export interface LoadPayload {
@@ -118,9 +136,9 @@ export interface LoadPayload {
   sent: SentProof[];
 }
 
-export interface RecordPayload {
+/** What estimate_sends_record() takes: the job and the sends that are not on record yet. */
+export interface SendsPayload {
   job: string;
-  sheet_id: string;
   sent: SentProof[];
 }
 
@@ -163,10 +181,16 @@ export function outsideAddresses(s: Pick<SentProof, 'to' | 'cc'>): string[] {
     .filter((a) => ADDRESS.test(a) && !OWN_DOMAIN.test(a) && !OWN_ADDRESSES.has(a));
 }
 
+/**
+ * What the file name must say after the job number: Proposal, Estimate, or Revised followed by a
+ * date ("225-202 UC Emil Frank 3rd Floor - Revised 12_4_2026.pdf"). The same words as the database.
+ */
+const FILE_SAYS = '(proposal|estimate|revised\\s+\\d)';
+
 /** The one definition of "this estimate was sent" (mirrors estimate_sync_valid_sends in the database). */
 export function isProofOfSend(job: string, s: SentProof, now: number = Date.now()): boolean {
   if (!/^\d{3}-\d{3}$/.test(job) || !s || s.job !== job) return false;
-  if (!new RegExp(`^\\s*${job}\\b.*(proposal|estimate).*\\.pdf\\s*$`, 'i').test(String(s.file ?? ''))) return false;
+  if (!new RegExp(`^\\s*${job}\\b.*${FILE_SAYS}.*\\.pdf\\s*$`, 'i').test(String(s.file ?? ''))) return false;
   if (!RCG_MAILBOX.test(String(s.by ?? '').trim())) return false;
   if (!String(s.gmail_id ?? '').trim()) return false;
   const at = Date.parse(s.sent_at);
@@ -259,28 +283,46 @@ export function decideJob(project: AppProject | undefined, input: JobInput): Dec
   };
 }
 
-export type ProofDecision =
-  | { job: string; action: 'record'; estimateNumber: string; payload: RecordPayload }
-  | { job: string; action: 'no_proof'; estimateNumber: string; estimateStatus: string; sheetId: string };
+export type SendsDecision = {
+  job: string;
+  /** the job's status in the app when the plan was made ("estimating", "approved", ...) */
+  status: string;
+  payload: SendsPayload;
+};
+
+/** One message from one mailbox carrying one file: the same key the database keeps a send under. */
+const sendKey = (by: unknown, gmailId: unknown, file: unknown) =>
+  `${String(by ?? '').trim().toLowerCase()}|${String(gmailId ?? '').trim()}|${String(file ?? '').trim()}`;
 
 /**
- * For an estimate ALREADY loaded from its sheet: is there proof on file that it went out?
- * New proof found in the mail is recorded; an estimate with none anywhere is listed for a person.
+ * Sends found in the mail that the app does not have on record yet, for ANY job it has: one at
+ * Estimating as much as one that was won. Compared message by message, never by count.
  */
-export function decideProof(project: AppProject | undefined, input: JobInput): ProofDecision | null {
+export function decideSends(project: AppProject | undefined, input: JobInput, now?: number): SendsDecision | null {
+  if (!project) return null;
+  const onFile = new Set((project.sends_on_file ?? []).map((s) => sendKey(s.by, s.gmail_id, s.file)));
+  const fresh = proofsFor(input.job, input.sends, now).filter((s) => !onFile.has(sendKey(s.by, s.gmail_id, s.file)));
+  if (fresh.length === 0) return null;
+  return { job: input.job, status: project.status, payload: { job: input.job, sent: fresh } };
+}
+
+export type NoProofDecision = { job: string; estimateNumber: string; estimateStatus: string; sheetId: string };
+
+/** An estimate ALREADY loaded from its sheet with no proof anywhere that it went out: listed for a person. */
+export function decideNoProof(project: AppProject | undefined, input: JobInput, now?: number): NoProofDecision | null {
   if (!project) return null;
   const sourced = project.estimates.find((e) => e.source_sheet_id);
   if (!sourced || !sourced.source_sheet_id) return null;
-  const sent = proofsFor(input.job, input.sends);
-  const onFile = sourced.sends ?? 0;
-  if (sent.length > onFile) {
-    return { job: input.job, action: 'record', estimateNumber: sourced.number,
-      payload: { job: input.job, sheet_id: sourced.source_sheet_id, sent } };
-  }
-  if (sent.length === 0 && onFile === 0) {
-    return { job: input.job, action: 'no_proof', estimateNumber: sourced.number, estimateStatus: sourced.status, sheetId: sourced.source_sheet_id };
-  }
-  return null;
+  const onFile = project.sends_on_file ? project.sends_on_file.length : sourced.sends ?? 0;
+  if (onFile > 0 || proofsFor(input.job, input.sends, now).length > 0) return null;
+  return { job: input.job, estimateNumber: sourced.number, estimateStatus: sourced.status, sheetId: sourced.source_sheet_id };
+}
+
+/** A job number on a sent proposal that the app has no project for (a new job not in yet, or a mistyped number). */
+export interface NotInApp {
+  job: string;
+  files: string[];
+  latest: string;
 }
 
 export interface Plan {
@@ -288,19 +330,31 @@ export interface Plan {
   changed: Extract<Decision, { action: 'changed' }>[];
   held: Extract<Decision, { action: 'held' }>[];
   waiting: Extract<Decision, { action: 'waiting' }>[];
-  /** proof of sending to add to estimates already in the app */
-  record: Extract<ProofDecision, { action: 'record' }>[];
+  /** sends to put on record, per job, whatever the job's status (estimate_sends_record) */
+  sends: SendsDecision[];
   /** estimates loaded from a sheet with no proof anywhere that they were sent */
-  noProof: Extract<ProofDecision, { action: 'no_proof' }>[];
-  counts: { jobs: number; wonInApp: number; load: number; changed: number; held: number; waiting: number; unchanged: number; hasEstimate: number };
+  noProof: NoProofDecision[];
+  /** sent proposals whose job number the app has no project for: nothing is recorded, a person looks */
+  notInApp: NotInApp[];
+  counts: { jobs: number; wonInApp: number; load: number; changed: number; held: number; waiting: number; unchanged: number; hasEstimate: number;
+    newSends: number };
 }
 
-export function decideAll(state: AppProject[], inputs: JobInput[]): Plan {
+export function decideAll(state: AppProject[], inputs: JobInput[], now?: number): Plan {
   const byNumber = new Map(state.map((p) => [p.project_number, p]));
-  const plan: Plan = { load: [], changed: [], held: [], waiting: [], record: [], noProof: [],
-    counts: { jobs: inputs.length, wonInApp: 0, load: 0, changed: 0, held: 0, waiting: 0, unchanged: 0, hasEstimate: 0 } };
+  const plan: Plan = { load: [], changed: [], held: [], waiting: [], sends: [], noProof: [], notInApp: [],
+    counts: { jobs: 0, wonInApp: 0, load: 0, changed: 0, held: 0, waiting: 0, unchanged: 0, hasEstimate: 0, newSends: 0 } };
   for (const input of inputs.slice().sort((a, b) => a.job.localeCompare(b.job))) {
     const project = byNumber.get(input.job);
+    // Sends are recorded for every job the app has. Nothing else here depends on them being recorded.
+    const sends = decideSends(project, input, now);
+    if (sends) plan.sends.push(sends);
+    if (!project) {
+      const proofs = proofsFor(input.job, input.sends, now);
+      if (proofs.length) plan.notInApp.push({ job: input.job, files: [...new Set(proofs.map((s) => s.file))], latest: proofs[proofs.length - 1].sent_at });
+    }
+    if (input.sendsOnly) continue;
+    plan.counts.jobs++;
     if (project && isWon(project.status)) plan.counts.wonInApp++;
     const d = decideJob(project, input);
     if (d.action === 'load') plan.load.push(d);
@@ -309,15 +363,20 @@ export function decideAll(state: AppProject[], inputs: JobInput[]): Plan {
     else if (d.action === 'waiting') plan.waiting.push(d);
     else if (d.why === 'unchanged') plan.counts.unchanged++;
     else if (d.why === 'has_estimate') plan.counts.hasEstimate++;
-    const proof = decideProof(project, input);
-    if (proof?.action === 'record') plan.record.push(proof);
-    else if (proof?.action === 'no_proof') plan.noProof.push(proof);
+    const noProof = decideNoProof(project, input, now);
+    if (noProof) plan.noProof.push(noProof);
   }
   plan.counts.load = plan.load.length;
   plan.counts.changed = plan.changed.length;
   plan.counts.held = plan.held.length;
   plan.counts.waiting = plan.waiting.length;
+  plan.counts.newSends = plan.sends.reduce((n, d) => n + messageCount(d.payload.sent), 0);
   return plan;
+}
+
+/** Sends are counted as messages: two proposal files in one e-mail are one send. */
+export function messageCount(sent: SentProof[]): number {
+  return new Set(sent.map((s) => `${String(s.by).trim().toLowerCase()}|${String(s.gmail_id).trim()}`)).size;
 }
 
 const sheetLink = (id?: string) => (id ? `https://docs.google.com/spreadsheets/d/${id}/edit` : '');
@@ -328,18 +387,38 @@ export function renderReport(plan: Plan, day: string, names: Record<string, stri
   const out: string[] = [];
   const c = plan.counts;
   const needs = plan.changed.length + plan.held.length + plan.noProof.length;
+  // A proposal whose job number the app does not have is worth a line for six weeks, not for ever.
+  const dayEnd = Date.parse(`${day}T23:59:59Z`);
+  const notInApp = plan.notInApp.filter((d) => !Number.isFinite(dayEnd) || dayEnd - Date.parse(d.latest) < 45 * 24 * 3600 * 1000);
   const who = (addr: string) => addr.split('@')[0].replace(/^./, (ch) => ch.toUpperCase());
+  const when = (iso: string) => new Date(iso).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' });
+  // The newest send is the estimate the customer has now; the count says how many times it went.
   const sentLine = (sent: SentProof[]) => {
-    const first = sent[0];
-    const when = new Date(first.sent_at).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' });
-    return `Sent ${when} by ${who(first.by)} to ${outsideAddresses(first).join(', ')} ("${first.file}")${sent.length > 1 ? `, ${sent.length} sends in all` : ''}.`;
+    const last = sent[sent.length - 1];
+    const n = messageCount(sent);
+    return `Sent ${when(last.sent_at)} by ${who(last.by)} to ${outsideAddresses(last).join(', ')} ("${last.file}")${n > 1 ? `, the latest of ${n} sends` : ''}.`;
   };
   out.push(`# Estimate sync, ${day}`);
   out.push('');
-  out.push(needs === 0 && plan.load.length === 0
+  out.push(needs === 0 && plan.load.length === 0 && plan.sends.length === 0 && notInApp.length === 0
     ? `Nothing to do. ${c.unchanged} loaded estimates still match their sheets.`
-    : `${plan.load.length} to load, ${plan.changed.length} sheet${plan.changed.length === 1 ? '' : 's'} changed since loading, ${plan.held.length} held for a person${plan.noProof.length ? `, ${plan.noProof.length} in the app with no proof of sending` : ''}. ${c.unchanged} loaded estimates still match their sheets.`);
+    : `${plan.load.length} to load, ${plan.changed.length} sheet${plan.changed.length === 1 ? '' : 's'} changed since loading, ${plan.held.length} held for a person${plan.noProof.length ? `, ${plan.noProof.length} in the app with no proof of sending` : ''}${plan.sends.length ? `, ${c.newSends} sent proposal${c.newSends === 1 ? '' : 's'} put on record` : ''}. ${c.unchanged} loaded estimates still match their sheets.`);
   out.push('');
+  if (plan.sends.length) {
+    const LIST = 25;
+    out.push(`## Proposals sent that were not on record yet (${c.newSends} send${c.newSends === 1 ? '' : 's'} on ${plan.sends.length} job${plan.sends.length === 1 ? '' : 's'})`);
+    out.push('Found in Sent mail and put on the job\'s record. Nothing else changes: no status, no next step.');
+    for (const d of plan.sends.slice(0, LIST)) out.push(`- ${name(d.job)} (${d.status.replace(/_/g, ' ')}): ${sentLine(d.payload.sent)}`);
+    if (plan.sends.length > LIST) out.push(`- and ${plan.sends.length - LIST} more job${plan.sends.length - LIST === 1 ? '' : 's'}: ${plan.sends.slice(LIST).map((d) => d.job).join(', ')}`);
+    out.push('');
+  }
+  if (notInApp.length) {
+    out.push(`## Sent proposals with a job number the app does not have (${notInApp.length})`);
+    out.push('Not recorded. Either the job is not in the app yet (it is recorded once it is), or the number on the file is wrong.');
+    for (const d of notInApp.slice(0, 25)) out.push(`- ${d.job}: "${d.files[d.files.length - 1]}", last sent ${when(d.latest)}`);
+    if (notInApp.length > 25) out.push(`- and ${notInApp.length - 25} more: ${notInApp.slice(25).map((d) => d.job).join(', ')}`);
+    out.push('');
+  }
   if (plan.load.length) {
     out.push('## Ready to load as drafts');
     for (const d of plan.load) {
