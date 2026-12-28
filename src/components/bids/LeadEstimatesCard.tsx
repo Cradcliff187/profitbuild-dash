@@ -6,8 +6,9 @@ import { supabase } from '@/integrations/supabase/client';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { formatCurrency } from '@/lib/utils';
+import { useEstimateSends } from '@/hooks/useEstimateSends';
+import { ordinalWord, summarizeSends } from '@/utils/estimateSends';
 import type { BranchBidProjectLink } from '@/types/bid';
-import { cn } from '@/lib/utils';
 
 interface LeadEstimatesCardProps {
   links: BranchBidProjectLink[];
@@ -18,23 +19,18 @@ type EstimateRow = {
   id: string;
   project_id: string;
   estimate_number: string;
-  status: string | null;
   total_amount: number | null;
   date_created: string | null;
   is_current_version: boolean | null;
 };
 
-const STATUS_CLASS: Record<string, string> = {
-  approved: 'bg-success/15 text-success border-success/30',
-  sent: 'bg-info/15 text-info border-info/30',
-  draft: 'bg-muted text-muted-foreground border-border',
-  rejected: 'bg-destructive/15 text-destructive border-destructive/30',
-  expired: 'bg-warning/15 text-warning border-warning/30',
-};
-
 /**
  * Estimates on the lead's linked jobs — the number lives on the job, the
  * conversation lives here (Rule 42). Read-only; the estimate screens own edits.
+ *
+ * No status badge: an estimate's status is not a sales signal (Rule 46), and one loaded from its
+ * budget sheet stays "draft" after it was sent and won. What a lead needs to know is whether and
+ * when it went out, which is the record in estimate_sends (Rule 53).
  */
 export function LeadEstimatesCard({ links, bare = false }: LeadEstimatesCardProps) {
   const navigate = useNavigate();
@@ -48,7 +44,7 @@ export function LeadEstimatesCard({ links, bare = false }: LeadEstimatesCardProp
     queryFn: async (): Promise<EstimateRow[]> => {
       const { data, error } = await supabase
         .from('estimates')
-        .select('id, project_id, estimate_number, status, total_amount, date_created, is_current_version')
+        .select('id, project_id, estimate_number, total_amount, date_created, is_current_version')
         .in('project_id', projectIds)
         .eq('is_current_version', true)
         .order('date_created', { ascending: false });
@@ -56,6 +52,8 @@ export function LeadEstimatesCard({ links, bare = false }: LeadEstimatesCardProp
       return (data ?? []) as EstimateRow[];
     },
   });
+
+  const { data: sends } = useEstimateSends(estimates.map((e) => e.id));
 
   if (projectIds.length === 0) return null;
 
@@ -70,23 +68,29 @@ export function LeadEstimatesCard({ links, bare = false }: LeadEstimatesCardProp
         <p className="mt-2 text-xs text-muted-foreground">No estimate on the linked job yet.</p>
       ) : (
         <ul className="mt-2 space-y-1.5">
-          {estimates.map((e) => (
-            <li key={e.id}>
-              <button
-                type="button"
-                onClick={() => navigate(`/projects/${e.project_id}/estimates`)}
-                className="flex min-h-[40px] w-full items-center gap-2 rounded-lg border bg-background px-2 text-left hover:bg-accent/50"
-              >
-                <span className="shrink-0 font-mono text-xs text-muted-foreground">{byProject.get(e.project_id)}</span>
-                <span className="min-w-0 flex-1 truncate text-sm">{e.estimate_number}</span>
-                <span className="shrink-0 text-sm font-medium tabular-nums">{formatCurrency(e.total_amount ?? 0)}</span>
-                <Badge variant="outline" className={cn('h-5 shrink-0 border px-1.5 text-[10px] capitalize', STATUS_CLASS[e.status ?? 'draft'])}>
-                  {e.status ?? 'draft'}
-                </Badge>
-                {e.date_created && <span className="hidden shrink-0 text-[11px] text-muted-foreground sm:inline">{format(new Date(e.date_created), 'MMM d')}</span>}
-              </button>
-            </li>
-          ))}
+          {estimates.map((e) => {
+            const sent = summarizeSends(sends?.[e.id]);
+            return (
+              <li key={e.id}>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/projects/${e.project_id}/estimates`)}
+                  className="flex min-h-[40px] w-full flex-col justify-center gap-0.5 rounded-lg border bg-background px-2 py-1.5 text-left hover:bg-accent/50"
+                >
+                  <span className="flex w-full items-center gap-2">
+                    <span className="shrink-0 font-mono text-xs text-muted-foreground">{byProject.get(e.project_id)}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm">{e.estimate_number}</span>
+                    <span className="shrink-0 text-sm font-medium tabular-nums">{formatCurrency(e.total_amount ?? 0)}</span>
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {sent
+                      ? `Sent ${format(new Date(sent.current.sent_at), 'MMM d, yyyy')}${sent.count > 1 ? ` · ${ordinalWord(sent.count)} send` : ''}`
+                      : 'No send on record'}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </>

@@ -97,3 +97,24 @@ export const formatTimelineKind = (kind: string | null | undefined): string => {
   if (!kind) return TIMELINE_KIND_LABELS.note;
   return TIMELINE_KIND_LABELS[kind as TimelineKind] ?? humanize(kind);
 };
+
+/**
+ * Who wrote a timeline row when it was not a person in the app: the weekday mail check or the Sales
+ * chat. null for a row a person typed here (their name is shown instead) and for backfilled rows.
+ */
+export const formatTimelineWriter = (writtenBy: string | null | undefined): string | null => {
+  if (writtenBy === 'rcg-sales-mail-check') return 'Mail check';
+  if (writtenBy === 'rcg-sales-chat') return 'Sales chat';
+  return null;
+};
+
+const ESTIMATE_TAIL = /\s*\[looks like the estimate:[^\]]*\]\s*$/i;
+
+/**
+ * A touch's summary as it should read on the timeline. The mail check ends an estimate's summary
+ * with "[looks like the estimate: <file>]"; the row shows that as its own mark, so the tail is cut.
+ */
+export const timelineSummary = (summary: string | null | undefined): string | null => {
+  const s = (summary ?? '').replace(ESTIMATE_TAIL, '').trim();
+  return s || null;
+};

@@ -6,7 +6,7 @@ import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { TOUCH_KIND_ICONS } from '@/components/bids/touchKindIcons';
-import { formatLeadClosedReason, formatLeadStage, formatTimelineKind } from '@/utils/leadLabels';
+import { formatLeadClosedReason, formatLeadStage, formatTimelineKind, formatTimelineWriter, timelineSummary } from '@/utils/leadLabels';
 import { TOUCH_KINDS, attachmentLabel, type LeadTimelineEntry, type TouchKind } from '@/types/bid';
 import { cn } from '@/lib/utils';
 
@@ -163,6 +163,15 @@ function TimelineRow({ entry, canDelete, onDelete }: { entry: LeadTimelineEntry;
   const isTouch = (TOUCH_KINDS as readonly string[]).includes(entry.kind);
   const Icon = isTouch ? TOUCH_KIND_ICONS[entry.kind as TouchKind] : entry.kind === 'link' ? LinkIcon : entry.kind === 'file' ? FileText : ArrowRight;
   const system = entry.kind === 'stage_change' || entry.kind === 'link';
+  // Rows the mail check or the Sales chat wrote keep who-to-whom and the subject in `summary` and a
+  // short preview in `body`; rows typed here have a body only. Show both, the summary first.
+  const summary = entry.kind === 'file' ? null : timelineSummary(entry.summary);
+  const body = entry.kind === 'file' ? null : entry.body && entry.body.trim() !== summary ? entry.body : null;
+  // No person's name on the row: say which helper logged it, so a captured row is not mistaken for a typed one.
+  const writer = entry.author_name ? null : formatTimelineWriter(entry.written_by);
+  const estimateFile = entry.metadata.looks_like_estimate === true
+    ? (typeof entry.metadata.estimate_file === 'string' && entry.metadata.estimate_file.trim()) || 'file name not kept'
+    : null;
 
   let headline: string = formatTimelineKind(entry.kind);
   if (entry.kind === 'stage_change') {
@@ -192,10 +201,22 @@ function TimelineRow({ entry, canDelete, onDelete }: { entry: LeadTimelineEntry;
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
           <span className={cn('font-medium', system ? 'text-muted-foreground' : 'text-foreground')}>{headline}</span>
           {entry.author_name && <span>{entry.author_name}</span>}
+          {writer && (
+            <span className="rounded border border-border px-1 py-px text-[10px] font-medium uppercase tracking-wide" title={`Logged by the ${writer.toLowerCase()}, not typed here`}>
+              {writer}
+            </span>
+          )}
           <span className="tabular-nums">{time}</span>
         </div>
-        {entry.kind !== 'file' && entry.body && (
-          <p className="whitespace-pre-wrap break-words text-sm">{entry.body}</p>
+        {summary && <p className="break-words text-sm font-medium">{summary}</p>}
+        {body && (
+          <p className={cn('whitespace-pre-wrap break-words text-sm', summary && 'text-muted-foreground')}>{body}</p>
+        )}
+        {estimateFile && (
+          <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+            <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span className="min-w-0 break-words">Looks like the estimate: {estimateFile}</span>
+          </p>
         )}
         {entry.kind === 'file' && (entry.summary || entry.body) && (
           <p className="whitespace-pre-wrap break-words text-sm">{entry.summary || entry.body}</p>

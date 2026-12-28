@@ -5,7 +5,9 @@
  *   node scripts/mobile-harness/sent-proof.mjs
  *
  * Admin, desktop and phone, a project's Estimates tab, two cases:
- *   sent      "Proposal sent Nov 11, 2026 by Matt to robin.brandon@uchealth.com (...Proposal.pdf). Sent 2 times in all."
+ *   sent      Sent twice (Nov 11, then Nov 20 with two files in one message). The NEWEST send reads as the
+ *             current one: "Current proposal sent Nov 20, 2026 by Matt to robin.brandon@uchealth.com (...).
+ *             This is the second send." The earlier one is one tap away and stays on record.
  *   no proof  "No record that this estimate was sent to the customer."
  * One request for the proof per page. `SHOTS=<folder>` writes screenshots.
  */
@@ -28,10 +30,13 @@ for (const [label, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
       }
       if (call.kind === 'table' && call.name.startsWith('estimate_sends') && call.method === 'GET') {
         await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(withProof ? [
-          { id: 's1', estimate_id: est.id, origin: 'mailbox', sent_at: '2026-11-11T21:24:16Z', sent_by: 'matt@radcliffcg.com',
+          { id: 's1', estimate_id: est.id, origin: 'mailbox', sent_at: '2026-11-11T21:24:16Z', sent_by: 'matt@radcliffcg.com', gmail_message_id: 'g1',
             to_addresses: ['robin.brandon@uchealth.com'], cc_addresses: ['tony@radcliffcg.com'], subject: 'EAP proposal', attachment_name: '225-210 UC Health EAP - Proposal.pdf' },
-          { id: 's2', estimate_id: est.id, origin: 'mailbox', sent_at: '2026-11-20T15:00:00Z', sent_by: 'matt@radcliffcg.com',
+          // one message, two files: one send
+          { id: 's2', estimate_id: est.id, origin: 'mailbox', sent_at: '2026-11-20T15:00:00Z', sent_by: 'matt@radcliffcg.com', gmail_message_id: 'g2',
             to_addresses: ['robin.brandon@uchealth.com'], cc_addresses: [], subject: 'Re: EAP proposal', attachment_name: '225-210 UC Health EAP - Proposal (1).pdf' },
+          { id: 's3', estimate_id: est.id, origin: 'mailbox', sent_at: '2026-11-20T15:00:00Z', sent_by: 'matt@radcliffcg.com', gmail_message_id: 'g2',
+            to_addresses: ['robin.brandon@uchealth.com'], cc_addresses: [], subject: 'Re: EAP proposal', attachment_name: '225-210 UC Health EAP - Alternate Proposal.pdf' },
         ] : []) });
         return true;
       }
@@ -45,13 +50,23 @@ for (const [label, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     const asked = calls.filter(c => c.url.includes('/estimate_sends')).length;
     check(`${tag}: one request for the proof of sending`, asked === 1, `${asked}`);
     if (withProof) {
-      check(`${tag}: says who sent it, when, to whom and which file`,
-        /Proposal sent Nov 11, 2026 by Matt to robin\.brandon@uchealth\.com \(225-210 UC Health EAP - Proposal\.pdf\)\. Sent 2 times in all\./.test(text),
-        (text.match(/Proposal sent[^\n]*/) || ['(line not found)'])[0]);
+      check(`${tag}: the newest send reads as the current one: who, when, to whom, which files`,
+        /Current proposal sent Nov 20, 2026 by Matt to robin\.brandon@uchealth\.com \(225-210 UC Health EAP - Proposal \(1\)\.pdf, 225-210 UC Health EAP - Alternate Proposal\.pdf\)\. This is the second send\./.test(text),
+        (text.match(/[^\n]*[Pp]roposal sent[^\n]*/) || ['(line not found)'])[0]);
       check(`${tag}: no "no record" warning`, !/No record that this estimate was sent/.test(text));
+      check(`${tag}: the earlier send is not spelled out until asked for`, !/Nov 11, 2026 by Matt/.test(text));
+      const urlBefore = page.url();
+      await page.getByRole('button', { name: /Show the earlier send/ }).first().click();
+      await page.waitForTimeout(300);
+      const opened = await page.evaluate(() => document.body.innerText);
+      check(`${tag}: one tap lists the earlier send, with its file`, /Nov 11, 2026 by Matt \(225-210 UC Health EAP - Proposal\.pdf\)/.test(opened),
+        (opened.match(/Nov 11, 2026[^\n]*/) || ['(not found)'])[0]);
+      check(`${tag}: that tap stays on the page`, page.url() === urlBefore, page.url());
+      const box = await page.getByRole('button', { name: /Hide the earlier send/ }).first().boundingBox();
+      check(`${tag}: the "earlier send" control is reachable by a thumb (tap area 28px or more)`, !!box && box.height + 16 >= 28, box ? `${Math.round(box.height)}px tall + 8px each side` : 'not found');
     } else {
       check(`${tag}: says plainly there is no record of sending`, /No record that this estimate was sent to the customer\./.test(text));
-      check(`${tag}: no "Proposal sent" line`, !/Proposal sent/.test(text));
+      check(`${tag}: no "proposal sent" line`, !/[Pp]roposal sent/.test(text));
     }
     const wide = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
     check(`${tag}: the page does not scroll sideways`, !wide);
