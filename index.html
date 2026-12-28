@@ -46,6 +46,248 @@
 
   <body>
     <div id="root"></div>
+
+    <!--
+      Start guard (CLAUDE.md Gotcha #100). Leave it here, in the body, above the app's script.
+
+      Until the app's main file has arrived and drawn something, nothing of the app is
+      running: no error screen, no update check, no Reload button. If that file does not
+      arrive (after an update the saved page can point at a file that is gone), the result
+      was a blank white screen with no way out but closing the app. This small script needs
+      no file of its own, so it still runs then. It stands down the moment the app draws.
+
+      It shows "Opening" after a moment, loads the page again once by itself when the main
+      file fails (dropping the saved copy of this page first, so the server's copy is used),
+      and otherwise shows a plain screen with a Reload button. What it did is noted for
+      Settings > App Updates (read by src/utils/appUpdate.ts; the two key names must match).
+    -->
+    <div id="boot" role="status" style="position:fixed;top:0;right:0;bottom:0;left:0;z-index:-1;display:flex;align-items:center;justify-content:center;padding:24px;color:#2b2b2b;font:16px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;text-align:center;opacity:0;transition:opacity .25s">
+      <div style="width:100%;max-width:340px">
+        <p id="boot-title" style="margin:0 0 6px;font-size:20px;font-weight:700">RCG Work</p>
+        <p id="boot-text" style="margin:0;color:#6b7280">Opening&hellip;</p>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var root = document.getElementById('root');
+        var boot = document.getElementById('boot');
+        if (!root || !boot) return;
+
+        var RELOADED_KEY = 'rcg-start-guard-reloaded'; // this session: when the page was last loaded again by the guard
+        var NOTE_KEY = 'rcg-app-start-problem'; // what happened, for Settings > App Updates
+        var REVEAL_MS = 1500; // a normal start is over before "Opening" is ever seen
+        var SLOW_MS = 12000; // nothing drawn by now: offer the button
+        var RETRY_GAP_MS = 60000; // by itself: once, then the button
+        var STEP_MS = 2500; // no clean-up step may hold the reload longer than this
+        var REACH_MS = 4000; // the server has this long to answer
+        var STUCK_MS = 10000; // a reload that was started but never happened
+
+        var over = false; // the app has drawn; nothing more to do here
+        var tried = false; // a reload by itself has been started
+        var shown = false; // the Reload screen is up
+        var busy = false; // Reload was tapped
+        var lastError = '';
+        var watcher = null;
+
+        function note(kind, detail, action) {
+          try {
+            localStorage.setItem(NOTE_KEY, JSON.stringify({ at: Date.now(), kind: kind, detail: String(detail || '').slice(0, 200), action: action }));
+          } catch (e) {}
+        }
+
+        function within(work, ms) {
+          return new Promise(function (resolve) {
+            var timer = setTimeout(resolve, ms);
+            var finish = function () { clearTimeout(timer); resolve(); };
+            try { work().then(finish, finish); } catch (e) { finish(); }
+          });
+        }
+
+        // Takes the installed copy out of the way so the next load comes from the server.
+        // By itself only the saved page goes (the files stay); a tap on Reload clears all of it.
+        function clearSavedApp(everything) {
+          var steps = [];
+          if ('serviceWorker' in navigator) {
+            steps.push(within(function () {
+              return navigator.serviceWorker.getRegistrations().then(function (list) {
+                return Promise.all(list.map(function (r) { return r.unregister(); }));
+              });
+            }, STEP_MS));
+          }
+          if (window.caches) {
+            steps.push(within(function () {
+              return caches.keys().then(function (keys) {
+                return Promise.all(keys.map(function (key) {
+                  if (everything) return caches.delete(key);
+                  return caches.open(key).then(function (cache) {
+                    return cache.keys().then(function (saved) {
+                      return Promise.all(saved.filter(function (r) { return /\/index\.html(\?|$)/.test(r.url); }).map(function (r) { return cache.delete(r); }));
+                    });
+                  });
+                }));
+              });
+            }, STEP_MS));
+          }
+          return Promise.all(steps);
+        }
+
+        function loadAgain(everything) {
+          var go = function () { window.location.reload(); };
+          clearSavedApp(everything).then(go, go);
+        }
+
+        // Does the server answer right now? Nothing saved on the phone is removed unless it does:
+        // with no signal the saved copy is the only way the app can open at all.
+        function reach(then) {
+          var answered = false;
+          var finish = function (ok) { if (answered) return; answered = true; clearTimeout(timer); then(ok); };
+          var timer = setTimeout(function () { finish(false); }, REACH_MS);
+          if (navigator.onLine === false || !window.fetch) return finish(false);
+          try {
+            fetch('/version.json?guard=' + Date.now(), { cache: 'no-store' }).then(function () { finish(true); }, function () { finish(false); });
+          } catch (e) { finish(false); }
+        }
+
+        function reveal(onTop) {
+          boot.style.opacity = '1';
+          if (onTop) {
+            boot.style.zIndex = '9999';
+            boot.style.background = '#ffffff';
+          }
+        }
+
+        function show(kind, detail) {
+          shown = true;
+          var words = {
+            file: ['RCG Work did not open', 'A file the app needs did not arrive. Tap Reload to get the latest version.'],
+            error: ['RCG Work did not open', 'Something stopped the app from starting. Tap Reload to get the latest version.'],
+            slow: ['Still opening', 'This is taking longer than it should. It may be a weak signal. Wait, or tap Reload.'],
+            offline: ['No signal', 'RCG Work could not open and there is no signal right now. Tap Reload once you have one.']
+          }[kind];
+          boot.setAttribute('role', 'alert');
+          boot.setAttribute('data-boot-screen', kind);
+          document.getElementById('boot-title').textContent = words[0];
+          var text = document.getElementById('boot-text');
+          text.textContent = words[1];
+          var box = text.parentNode;
+          var old = document.getElementById('boot-more');
+          if (old) box.removeChild(old);
+          var more = document.createElement('div');
+          more.id = 'boot-more';
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.id = 'boot-reload';
+          button.textContent = 'Reload';
+          button.style.cssText = 'display:block;width:100%;min-height:48px;margin:20px 0 0;padding:0 16px;border:0;border-radius:8px;background:#a85f10;color:#ffffff;font-family:inherit;font-size:16px;font-weight:600;line-height:1;cursor:pointer';
+          button.onclick = function () {
+            if (busy) return;
+            busy = true;
+            button.disabled = true;
+            button.style.opacity = '0.7';
+            button.textContent = 'Reloading\u2026';
+            note(kind, detail, 'tapped');
+            reach(function (ok) {
+              if (ok) loadAgain(true);
+              else window.location.reload();
+            });
+            // If the page is somehow still here, the button works again.
+            setTimeout(function () {
+              busy = false;
+              button.disabled = false;
+              button.style.opacity = '1';
+              button.textContent = 'Reload';
+            }, STUCK_MS);
+          };
+          var hint = document.createElement('p');
+          hint.style.cssText = 'margin:14px 0 0;font-size:13px;color:#6b7280';
+          hint.textContent = 'If this keeps happening, close RCG Work completely and open it again.';
+          more.appendChild(button);
+          more.appendChild(hint);
+          if (detail) {
+            var small = document.createElement('p');
+            small.style.cssText = 'margin:10px 0 0;font-size:11px;color:#9ca3af;word-break:break-all';
+            small.textContent = String(detail).slice(0, 160);
+            more.appendChild(small);
+          }
+          box.appendChild(more);
+          reveal(true);
+        }
+
+        // The main file, or a file it cannot start without, did not load.
+        function fail(kind, detail) {
+          if (over || tried || busy) return;
+          var online = navigator.onLine !== false;
+          var now = Date.now();
+          var last = 0;
+          var canRemember = true;
+          try { last = Number(sessionStorage.getItem(RELOADED_KEY) || 0) || 0; } catch (e) { canRemember = false; }
+          if (!shown && online && canRemember && (!last || now - last > RETRY_GAP_MS)) {
+            tried = true;
+            document.getElementById('boot-text').textContent = 'Getting the latest version\u2026';
+            reveal(false);
+            reach(function (ok) {
+              if (!ok) {
+                note('offline', detail, 'shown');
+                show('offline', detail);
+                return;
+              }
+              // Remembered first: a reload that cannot be remembered could repeat for ever.
+              try { sessionStorage.setItem(RELOADED_KEY, String(Date.now())); } catch (e) {
+                note(kind, detail, 'shown');
+                show(kind, detail);
+                return;
+              }
+              note(kind, detail, 'reloaded');
+              loadAgain(false);
+              // If the page is somehow still here, show the button.
+              setTimeout(function () { if (!over && !shown) show(kind, detail); }, STUCK_MS);
+            });
+            return;
+          }
+          note(online ? kind : 'offline', detail, 'shown');
+          show(online ? kind : 'offline', detail);
+        }
+
+        function onError(event) {
+          if (over) return;
+          var target = event && event.target;
+          if (target && target !== window && target.tagName === 'SCRIPT') {
+            var src = target.getAttribute('src') || '';
+            if (target.type === 'module' || src.indexOf('/assets/') !== -1) fail('file', src.split('/').pop());
+            return;
+          }
+          if (event && event.message) lastError = String(event.message);
+        }
+
+        function standDown() {
+          if (over || root.children.length === 0) return;
+          over = true;
+          window.removeEventListener('error', onError, true);
+          clearTimeout(revealTimer);
+          clearTimeout(slowTimer);
+          if (watcher) watcher.disconnect();
+          clearInterval(poll);
+          if (boot.parentNode) boot.parentNode.removeChild(boot);
+        }
+
+        window.addEventListener('error', onError, true);
+        var revealTimer = setTimeout(function () { if (!over) reveal(false); }, REVEAL_MS);
+        var slowTimer = setTimeout(function () {
+          if (over || tried || shown) return;
+          var kind = lastError ? 'error' : 'slow';
+          note(kind, lastError, 'shown');
+          show(navigator.onLine === false ? 'offline' : kind, lastError);
+        }, SLOW_MS);
+        var poll = 0;
+        if (window.MutationObserver) {
+          watcher = new MutationObserver(standDown);
+          watcher.observe(root, { childList: true });
+        } else {
+          poll = setInterval(standDown, 300);
+        }
+      })();
+    </script>
+
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -28,7 +28,7 @@ import { useRoles } from "@/contexts/RoleContext";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { useAppUpdate } from "@/hooks/useAppUpdate";
-import { applyUpdate, checkForUpdate, setUpdateCardOnScreen } from "@/utils/appUpdate";
+import { applyUpdate, checkForUpdate, describeStartProblem, setUpdateCardOnScreen } from "@/utils/appUpdate";
 
 const Settings = () => {
   const navigate = useNavigate();
@@ -722,6 +722,24 @@ const Settings = () => {
                 </div>
               );
             })()}
+
+            {/*
+              The last time the app could not open, written down by the start
+              guard in index.html (Gotcha #100). Shown to everyone: it is the
+              one thing a person can read back when asked "what happened".
+            */}
+            {update.startProblem && (
+              <p className="text-xs text-muted-foreground break-words" data-testid="start-problem">
+                Last trouble opening the app:{" "}
+                {new Date(update.startProblem.at).toLocaleString([], {
+                  month: "short",
+                  day: "numeric",
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}
+                . {describeStartProblem(update.startProblem)}
+              </p>
+            )}
 
             {/*
               Admin only: what is live against what is on main. Lovable does

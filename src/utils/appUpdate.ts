@@ -21,6 +21,10 @@
  *    progress (see `isQuietMoment`). Anything else gets the prompt instead. A
  *    reload must never cost someone a half-typed entry or a photo upload.
  *
+ * One piece lives outside this file, because it has to work when this file
+ * never arrives: the start guard in index.html (Gotcha #100). It only acts
+ * before the app has drawn anything, and leaves a note that is read here.
+ *
  * The screen parts are AppUpdatePrompt (the one prompt) and the App Updates card
  * in Settings. Both read this state and call these functions. Do not add another
  * update toast or another reload path anywhere else (CLAUDE.md Gotcha #99).
@@ -50,6 +54,27 @@ export interface AppUpdateState {
    * Update would cost the entry.
    */
   screenBusy: boolean;
+  /**
+   * The last time the app could not open, as noted by the start guard in
+   * index.html. Null when there is none, or it is older than two weeks.
+   */
+  startProblem: StartProblem | null;
+}
+
+/**
+ * What the start guard in index.html writes down when the app does not open
+ * (CLAUDE.md Gotcha #100). The guard runs before any of the app's code, so
+ * this note is the only way the app learns that it happened.
+ */
+export interface StartProblem {
+  /** When (ms since epoch). */
+  at: number;
+  /** `file`: the main file did not load. `error`: it stopped with an error. `slow`: nothing was drawn in time. `offline`: no signal. */
+  kind: 'file' | 'error' | 'slow' | 'offline';
+  /** The file name or the error text, when known. */
+  detail: string;
+  /** `reloaded`: the page was loaded again by itself. `shown`: the Reload screen was shown. `tapped`: Reload was tapped. */
+  action: 'reloaded' | 'shown' | 'tapped';
 }
 
 export interface UpdateAttempt {
@@ -87,6 +112,10 @@ export const REMIND_AFTER_MS = 60 * 60_000;
 export const ATTEMPT_WINDOW_MS = 10 * 60_000;
 
 const ATTEMPT_KEY = 'rcg-app-update-attempt';
+/** Written by the start guard in index.html. The name there must match. */
+export const START_PROBLEM_KEY = 'rcg-app-start-problem';
+/** A start problem older than this is no longer shown. */
+export const START_PROBLEM_KEEP_MS = 14 * 24 * 60 * 60_000;
 
 // ------------------------------------------------------------ pure helpers
 
@@ -139,6 +168,39 @@ export function judgeAttempt(
   if (attempt.from !== currentVersion) return 'worked';
   if (now - attempt.at > windowMs || now < attempt.at) return 'none';
   return 'failed';
+}
+
+/** Reads the start guard's note. Null when it is missing, malformed, from the future or too old. */
+export function parseStartProblem(raw: string | null | undefined, now: number, keepMs: number = START_PROBLEM_KEEP_MS): StartProblem | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as Partial<StartProblem> | null;
+    if (!value || typeof value.at !== 'number' || !Number.isFinite(value.at)) return null;
+    if (value.at > now + 60_000 || now - value.at > keepMs) return null;
+    const kind = (['file', 'error', 'slow', 'offline'] as const).find((k) => k === value.kind);
+    const action = (['reloaded', 'shown', 'tapped'] as const).find((a) => a === value.action);
+    if (!kind || !action) return null;
+    return { at: value.at, kind, action, detail: typeof value.detail === 'string' ? value.detail.slice(0, 200) : '' };
+  } catch {
+    return null;
+  }
+}
+
+/** The start problem in plain words, for the App Updates card. */
+export function describeStartProblem(problem: StartProblem): string {
+  const what = {
+    file: 'a file the app needs did not arrive',
+    error: 'the app stopped while starting',
+    slow: 'the app took too long to open',
+    offline: 'the app could not open with no signal',
+  }[problem.kind];
+  const then = {
+    reloaded: 'It loaded itself again.',
+    shown: 'It showed the Reload screen.',
+    tapped: 'Reload was tapped.',
+  }[problem.action];
+  const sentence = `${what.charAt(0).toUpperCase()}${what.slice(1)}. ${then}`;
+  return problem.detail ? `${sentence} (${problem.detail})` : sentence;
 }
 
 /**
@@ -218,6 +280,7 @@ let state: AppUpdateState = {
   justUpdated: false,
   cardOnScreen: false,
   screenBusy: false,
+  startProblem: null,
 };
 
 const listeners = new Set<() => void>();
@@ -924,6 +987,15 @@ export function startAppUpdates(options: { hasWorkInProgress?: () => Promise<boo
   document.documentElement.dataset.appVersion = CURRENT_VERSION;
   watchForQuietMoments();
   window.addEventListener('vite:preloadError', onMissingFile);
+
+  // Did the start guard (index.html) have to step in, this time or lately?
+  try {
+    const problem = parseStartProblem(window.localStorage.getItem(START_PROBLEM_KEY), Date.now());
+    if (problem) setState({ startProblem: problem });
+    else window.localStorage.removeItem(START_PROBLEM_KEY);
+  } catch {
+    // no storage: nothing to show
+  }
 
   const verdict = judgeAttempt(readAttempt(), CURRENT_VERSION, Date.now());
   if (verdict === 'worked') {
