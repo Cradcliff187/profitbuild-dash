@@ -35,11 +35,13 @@ function outData(projectIds) {
     as_of: '2026-12-28T04:14:00Z', quiet_after_days: 14,
     jobs: [
       outJob({ project_id: projectIds[0], project_number: '225-192', project_name: '25 Merchant Street Pressure Wash', client_name: 'Acabay', sent_at: '2026-10-16T10:50:55Z',
-        files: ['225-192 25 Merchant Street Pressure Wash - Proposal.pdf'], to: ['d.leftridge@acabayinc.com'], days_out: 72, quiet_days: 72, quiet: true }),
+        files: ['225-192 25 Merchant Street Pressure Wash - Proposal.pdf'], to: ['d.leftridge@acabayinc.com'], days_out: 72, quiet_days: 72, quiet: true,
+        next_step: { text: 'Call to ask where it stands', due: '2026-12-24', owner_user_id: 'u1', owner_name: 'Matt Radcliff', on: 'job', state: 'overdue' } }),
       outJob({ project_id: projectIds[1], project_number: '225-182', project_name: 'UC Midtown Wall Protection', sent_at: '2026-10-22T19:27:30Z',
         files: ['225-182 UC Midtown Wall Protection - Revised Proposal 10_22_26.pdf'], sends: 2, first_sent_at: '2026-10-08T17:09:21Z', days_out: 66, quiet_days: 66, quiet: true }),
       outJob({ project_id: projectIds[2], project_number: '225-210', project_name: 'UC Health EAP', sent_at: '2026-12-20T15:00:00Z', sent_by: 'tony@radcliffcg.com',
-        files: ['225-210 UC Health EAP - Proposal.pdf'], days_out: 8, quiet_days: 3, heard_at: '2026-12-24T15:00:00Z', lead: { id: 'l1', name: 'EAP refresh', stage: 'estimate_requested' } }),
+        files: ['225-210 UC Health EAP - Proposal.pdf'], days_out: 8, quiet_days: 3, heard_at: '2026-12-24T15:00:00Z', lead: { id: 'l1', name: 'EAP refresh', stage: 'estimate_requested' },
+        next_step: { text: 'Walk the space with Pat', due: '2099-01-05', owner_user_id: 'u2', owner_name: 'Tony Kelly', on: 'lead', state: null } }),
       noSend({ project_id: projectIds[3], project_number: '225-225', project_name: 'Columns of Wethington', client_name: 'Unassigned', job_created_at: '2026-12-14T10:47:58Z' }),
       noSend({ project_id: projectIds[4], project_number: '225-224', project_name: 'Second Street Signage', client_name: 'Acabay', job_created_at: '2026-12-10T10:00:00Z' }),
     ],
@@ -60,9 +62,12 @@ for (const [label, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     check(`${tag}: it opens`, /Estimates out/.test(t) && /225-192/.test(t), t.slice(0, 120).replace(/\n/g, ' | '));
     const tile = async (name) => page.getByRole('button', { name: new RegExp(`^${name}`) }).first();
     const tileValue = async (name) => (await (await tile(name)).innerText()).replace(/\s+/g, ' ');
-    check(`${tag}: tiles count jobs: 3 out, 2 quiet, 1 heard from since, 2 with no send`,
-      / 3$/.test(await tileValue('Out')) && / 2$/.test(await tileValue('Quiet 14 days or more')) && / 1$/.test(await tileValue('Heard from since')) && / 2$/.test(await tileValue('No send on record')),
-      [await tileValue('Out'), await tileValue('Quiet 14 days or more'), await tileValue('Heard from since'), await tileValue('No send on record')].join(' · '));
+    check(`${tag}: tiles count jobs: 3 out, 2 quiet, 1 follow-up due, 1 heard from since, 2 with no send`,
+      / 3$/.test(await tileValue('Out')) && / 2$/.test(await tileValue('Quiet 14 days or more')) && / 1$/.test(await tileValue('Follow-up due')) && / 1$/.test(await tileValue('Heard from since')) && / 2$/.test(await tileValue('No send on record')),
+      [await tileValue('Out'), await tileValue('Quiet 14 days or more'), await tileValue('Follow-up due'), await tileValue('Heard from since'), await tileValue('No send on record')].join(' · '));
+    check(`${tag}: a row says who follows it up and when, and that it is overdue`, /Next: Call to ask where it stands · \d+ days overdue · Matt/.test(t), (t.match(/Next: Call[^\n]*/) || ['(not found)'])[0]);
+    check(`${tag}: a next step that lives on the lead says so`, /Next: Walk the space with Pat · .* · Tony \(on the lead\)/.test(t), (t.match(/Next: Walk[^\n]*/) || ['(not found)'])[0]);
+    check(`${tag}: a job nobody is down for says so`, /No next step/.test(t));
     check(`${tag}: no dollar figure anywhere on the page`, !/\$\s?\d/.test(t));
     const rowNumbers = async () => page.locator('ul[aria-label] > li').evaluateAll((els) => els.map((el) => (el.innerText.match(/\d{3}-\d{3,}/) || [''])[0]));
     check(`${tag}: longest out first`, (await rowNumbers()).join(',') === '225-192,225-182,225-210', (await rowNumbers()).join(','));
@@ -91,6 +96,11 @@ for (const [label, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     // a tile filters
     await (await tile('Quiet 14 days or more')).click(); await page.waitForTimeout(300);
     check(`${tag}: the Quiet tile shows only the quiet jobs`, (await rowNumbers()).join(',') === '225-192,225-182', (await rowNumbers()).join(','));
+
+    // the follow-up tile
+    await (await tile('Follow-up due')).click(); await page.waitForTimeout(300);
+    check(`${tag}: the Follow-up due tile shows only those jobs`, (await rowNumbers()).join(',') === '225-192', (await rowNumbers()).join(','));
+    await (await tile('Quiet 14 days or more')).click(); await page.waitForTimeout(300);
 
     // search
     await page.locator('input[placeholder^="Search job"]').first().fill('merchant'); await page.waitForTimeout(400);

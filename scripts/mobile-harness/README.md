@@ -57,6 +57,7 @@ If the dev server cannot bind IPv6 (some containers), start it with
 | `sent-proof.mjs` | Rule 53: a sheet-loaded estimate shows "Proposal sent <date> by <who> to <whom>", or says there is no record of sending; one request; desktop and phone. Sent more than once, the NEWEST send reads as the current one ("This is the second send"), two files in one message are one send, and the earlier send is one tap away. |
 | `lead-touches.mjs` | A lead's timeline shows a touch's summary above its preview, a summary-only row is not blank, rows logged by the mail check or the Sales chat say so, and the lead's estimate card shows when the estimate was sent (no status badge). Desktop and phone. |
 | `estimates-out.mjs` | Rule 56: the Estimates out page (tiles count jobs, longest out first, the newest send is the current one, jobs with no send stay closed until asked for, a tile filters, Back keeps the filter, one request, no live connection); flag off and field worker see nothing; the "Estimate sent" card on a job (current, earlier, set aside with its reason; a reason is required; a failed save keeps it; Put back asks first); the phone hub line. Desktop and phone. |
+| `job-next-step.mjs` | Rule 57: the job's "Next step" card. Nothing set says so; Save sends the words, date and owner once; Done clears the step, keeps the owner and opens Log touch; Log it writes one row on the job and the next step typed with it; a failed save keeps the words; a job with an open lead points to the lead and edits nothing; flag off shows nothing. Desktop and phone. |
 
 ## Rules
 
