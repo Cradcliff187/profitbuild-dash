@@ -18,6 +18,10 @@ import {
   settle,
   shouldAutoCheck,
   shouldShowPrompt,
+  describeStartProblem,
+  parseStartProblem,
+  START_PROBLEM_KEEP_MS,
+  type StartProblem,
 } from '@/utils/appUpdate';
 
 const A = '2026.12.16 (build 214334)';
@@ -248,5 +252,72 @@ describe('canReloadForMissingFile (may the page load again by itself)', () => {
     expect(canReloadForMissingFile({ ...ok, lastReloadAt: NOW - 2_000 })).toBe(false);
     expect(canReloadForMissingFile({ ...ok, lastReloadAt: NOW - (MISSING_FILE_RETRY_GAP_MS - 1) })).toBe(false);
     expect(canReloadForMissingFile({ ...ok, lastReloadAt: NOW - MISSING_FILE_RETRY_GAP_MS })).toBe(true);
+  });
+});
+
+describe('parseStartProblem (the note the start guard in index.html leaves)', () => {
+  const now = 1_800_000_000_000;
+  const note = (over: Record<string, unknown> = {}) =>
+    JSON.stringify({ at: now - 60_000, kind: 'file', detail: 'index-abc123.js', action: 'reloaded', ...over });
+
+  it('reads a note the guard wrote', () => {
+    expect(parseStartProblem(note(), now)).toEqual({
+      at: now - 60_000,
+      kind: 'file',
+      detail: 'index-abc123.js',
+      action: 'reloaded',
+    });
+  });
+
+  it('is null when there is no note', () => {
+    expect(parseStartProblem(null, now)).toBeNull();
+    expect(parseStartProblem('', now)).toBeNull();
+  });
+
+  it('is null for anything that is not what the guard writes', () => {
+    expect(parseStartProblem('not json', now)).toBeNull();
+    expect(parseStartProblem('null', now)).toBeNull();
+    expect(parseStartProblem(note({ at: 'yesterday' }), now)).toBeNull();
+    expect(parseStartProblem(note({ kind: 'gremlins' }), now)).toBeNull();
+    expect(parseStartProblem(note({ action: 'ignored' }), now)).toBeNull();
+  });
+
+  it('drops a note older than two weeks, and one dated in the future', () => {
+    expect(parseStartProblem(note({ at: now - START_PROBLEM_KEEP_MS - 1 }), now)).toBeNull();
+    expect(parseStartProblem(note({ at: now - START_PROBLEM_KEEP_MS + 1000 }), now)).not.toBeNull();
+    expect(parseStartProblem(note({ at: now + 10 * 60_000 }), now)).toBeNull();
+  });
+
+  it('keeps a missing detail as empty text and cuts a very long one', () => {
+    expect(parseStartProblem(note({ detail: undefined }), now)?.detail).toBe('');
+    expect(parseStartProblem(note({ detail: 'x'.repeat(500) }), now)?.detail.length).toBe(200);
+  });
+});
+
+describe('describeStartProblem (the line on the App Updates card)', () => {
+  const problem = (over: Partial<StartProblem> = {}): StartProblem => ({
+    at: 1,
+    kind: 'file',
+    detail: 'index-abc123.js',
+    action: 'reloaded',
+    ...over,
+  });
+
+  it('says what went wrong, what the app did, and names the file', () => {
+    expect(describeStartProblem(problem())).toBe(
+      'A file the app needs did not arrive. It loaded itself again. (index-abc123.js)',
+    );
+  });
+
+  it('has words for every kind and every action', () => {
+    expect(describeStartProblem(problem({ kind: 'slow', action: 'shown', detail: '' }))).toBe(
+      'The app took too long to open. It showed the Reload screen.',
+    );
+    expect(describeStartProblem(problem({ kind: 'error', action: 'tapped', detail: '' }))).toBe(
+      'The app stopped while starting. Reload was tapped.',
+    );
+    expect(describeStartProblem(problem({ kind: 'offline', action: 'shown', detail: '' }))).toBe(
+      'The app could not open with no signal. It showed the Reload screen.',
+    );
   });
 });
