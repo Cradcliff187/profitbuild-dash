@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { EstimateSend } from '@/utils/estimateSends';
 
-const COLUMNS = 'id, estimate_id, origin, sent_at, sent_by, to_addresses, cc_addresses, subject, attachment_name, gmail_message_id';
+export const ESTIMATE_SEND_COLUMNS =
+  'id, project_id, estimate_id, origin, sent_at, sent_by, to_addresses, cc_addresses, subject, attachment_name, gmail_message_id, set_aside_at, set_aside_reason';
 
 // estimate_sends is newer than the generated database types; this is the one place that reads it.
 type SendsQuery = {
@@ -28,12 +29,12 @@ export function useEstimateSends(ids: string[]) {
     queryFn: async (): Promise<Record<string, EstimateSend[]>> => {
       const { data, error } = await (supabase as unknown as SendsQuery)
         .from('estimate_sends')
-        .select(COLUMNS)
+        .select(ESTIMATE_SEND_COLUMNS)
         .in('estimate_id', ids)
         .order('sent_at');
       if (error) throw error;
       const map: Record<string, EstimateSend[]> = {};
-      for (const row of data ?? []) (map[row.estimate_id] ??= []).push(row);
+      for (const row of data ?? []) if (row.estimate_id) (map[row.estimate_id] ??= []).push(row);
       return map;
     },
   });

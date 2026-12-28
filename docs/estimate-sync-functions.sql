@@ -34,6 +34,9 @@
 --     rule missed 225-202's revised proposal of Dec 4. "Revised" before any other word is not enough.
 --   * estimate_sync_state() says WHICH messages are on file for each job, so the planner compares
 --     messages, not counts.
+--
+-- Changed again 2026-12-28 (docs/estimates-out.sql): a person can set a send aside. State reports it
+-- (set_aside) and the load does not take a set-aside send as proof.
 
 CREATE OR REPLACE FUNCTION public.estimate_sync_state()
 RETURNS jsonb
@@ -54,7 +57,8 @@ BEGIN
       'status', p.status,
       -- every send on file for the job, whatever its status: the planner records only what is new
       'sends_on_file', (
-        SELECT COALESCE(jsonb_agg(jsonb_build_object('by', s.sent_by, 'gmail_id', s.gmail_message_id, 'file', s.attachment_name)
+        SELECT COALESCE(jsonb_agg(jsonb_build_object('by', s.sent_by, 'gmail_id', s.gmail_message_id, 'file', s.attachment_name,
+                                                     'set_aside', s.set_aside_at IS NOT NULL)
                                   ORDER BY s.sent_at), '[]'::jsonb)
         FROM public.estimate_sends s WHERE s.project_id = p.id
       ),
@@ -243,6 +247,12 @@ BEGIN
 
   -- Was it sent? No proof that the proposal went out to someone outside RCG, no load.
   v_sends := public.estimate_sync_valid_sends(v_job, p->'sent');
+  -- A send a person has set aside (the wrong job's file, not the estimate) is not proof.
+  SELECT COALESCE(jsonb_agg(s.value), '[]'::jsonb) INTO v_sends
+  FROM jsonb_array_elements(v_sends) s
+  WHERE NOT EXISTS (SELECT 1 FROM public.estimate_sends x
+                    WHERE x.project_id = v_project.id AND x.set_aside_at IS NOT NULL
+                      AND x.sent_by = lower(s.value->>'by') AND x.gmail_message_id = btrim(s.value->>'gmail_id'));
   IF jsonb_array_length(v_sends) = 0 THEN
     RETURN jsonb_build_object('status', 'held', 'reason', 'not_sent', 'job', v_job,
       'detail', 'no sent proposal for this job number in the payload (a PDF named with the job number, from an RCG mailbox, to someone outside RCG)');

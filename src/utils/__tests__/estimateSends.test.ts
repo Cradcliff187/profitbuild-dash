@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ordinalWord, outsideRecipients, senderName, sentMessages, summarizeSends, type EstimateSend } from '../estimateSends';
+import { ordinalWord, outsideRecipients, senderName, sentMessages, setAsideMessages, summarizeSends, type EstimateSend } from '../estimateSends';
 
 const send = (over: Partial<EstimateSend> = {}): EstimateSend => ({
   id: 's1', estimate_id: 'e1', origin: 'mailbox', sent_at: '2026-11-11T21:24:16.000Z', sent_by: 'matt@radcliffcg.com',
@@ -78,5 +78,42 @@ describe('proof an estimate was sent', () => {
   it('is nothing when there is no proof', () => {
     expect(summarizeSends([])).toBeNull();
     expect(summarizeSends(undefined)).toBeNull();
+  });
+});
+
+describe('a send a person set aside (Rule 56)', () => {
+  const first = send({ id: 's1', gmail_message_id: 'g1', sent_at: '2026-10-08T17:09:21.000Z' });
+  const revised = send({ id: 's2', gmail_message_id: 'g2', sent_at: '2026-10-22T19:27:30.000Z', attachment_name: '225-182 Wall Protection - Revised Proposal 10_22_26.pdf' });
+  const aside = { set_aside_at: '2026-12-28T05:00:00.000Z', set_aside_reason: 'The file belongs to another job' };
+
+  it('is not the current send and is not counted', () => {
+    const s = summarizeSends([first, { ...revised, ...aside }]);
+    expect(s?.current.sent_at).toBe(first.sent_at);
+    expect(s?.count).toBe(1);
+    expect(s?.earlier).toEqual([]);
+  });
+
+  it('stays on record, with its reason', () => {
+    const kept = setAsideMessages([first, { ...revised, ...aside }]);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({ id: 's2', set_aside_reason: 'The file belongs to another job' });
+    expect(setAsideMessages([first, revised])).toEqual([]);
+  });
+
+  it('takes every file of its message with it', () => {
+    const second = send({ id: 's3', gmail_message_id: 'g2', sent_at: revised.sent_at, attachment_name: '225-182 Wall Protection - Option 2 Proposal.pdf', ...aside });
+    const kept = setAsideMessages([first, { ...revised, ...aside }, second]);
+    expect(kept).toHaveLength(1);
+    expect(kept[0].files).toHaveLength(2);
+    expect(summarizeSends([first, { ...revised, ...aside }, second])?.count).toBe(1);
+  });
+
+  it('leaves nothing to show when the only send was set aside', () => {
+    expect(summarizeSends([{ ...first, ...aside }])).toBeNull();
+    expect(setAsideMessages([{ ...first, ...aside }])).toHaveLength(1);
+  });
+
+  it('gives each message a handle to act on', () => {
+    expect(sentMessages([first, revised]).map((m) => m.id)).toEqual(['s1', 's2']);
   });
 });
