@@ -1,7 +1,8 @@
 # Estimates out: lining the app up with what the sales desk now logs
 
 **A review request, Dec 3 2026, with an update on Dec 23 2026 (section 0) and the review itself on Dec 27 2026
-(section 10, at the end). Nothing here is built, applied or decided.**
+(section 10, at the end). Sections 0 to 10.8 were written before anything was built or decided. Section 10.9,
+Dec 28 2026, records the go-ahead and what was then built.**
 
 Written by the RCG Sales chat for Claude Code in this repo, at Chris's request: *"do it as a review. Make sure
 it's aligned ... we're getting its opinion too to do this correctly. And best in class, like top software
@@ -500,3 +501,52 @@ a follow-up (Rule 44). The outcome of an estimate (won, lost, why) stays deferre
   from this session. The 21 known today come from the mail check's 75 days.
 - Whether the mail check's cap of 100 messages a mailbox has cut anything off in practice.
 - Anything on a real phone. Nothing was built.
+
+### 10.9 The go-ahead, and what was built (Dec 28 2026)
+
+Chris, Dec 28, after reading 10.1 to 10.8: **"Do your best let's finish."** That was taken as yes to the build
+order in 10.7, and as yes to the review's own recommendation on each call in 10.6. No call was answered one by
+one, so each is written down here with how to turn it back.
+
+| Call | Taken as | Where | To turn it back |
+|---|---|---|---|
+| 1. Reword Rule 46? | Yes. The paragraph now says an estimate's status is not a sales signal, and that when it was sent is on record. | CLAUDE.md Rule 46, last paragraph (in #264) | Edit the paragraph. No code reads it. |
+| 2. A next step and an owner for a job with no lead? | Yes. One row per job in its own table, written through one function. A job with an open lead keeps its follow-up on the lead. | Rule 57, #265 | Turn the `estimates_out` flag off, or revert #265 alone. The page from #264 works without it. |
+| 3. Does the mail check set next steps? | No. It keeps proposing. `--set-chase` is removed, and the database refuses the mail check's name on a job's next step. | rcg-skills #3; the refusal is in #265's function | Put the switch back in the script, and take the one refusal line out of `sales_set_job_next_step`. |
+| 4. Does the rule take "Revised" and a date? | Yes. "Revised" followed by a date counts. "Revised" before any other word does not. | Rule 55, #263 | Remove the pattern in both copies of the rule and its cases in `proofCases.ts`. The check in `docs/estimate-sends-one-record.sql` shows which stored sends would stop passing. |
+
+**The PRs, in the order to merge them.** All are drafts. Each says what was tested and what was not.
+
+| # | PR | What |
+|---|---|---|
+| 1 | profitbuild-dash #262 | Display only: a touch shows its summary and who wrote it; the latest send reads as current. |
+| 2 | profitbuild-dash #263 | One record: a send belongs to the job (Rule 55). Database change applied Dec 28. |
+| 3 | rcg-gdrive-monitor #1 | The cloud job records sends for every job the app has, and takes "Revised". Wait for one live morning run after merging. |
+| 4 | profitbuild-dash #264 | One place: the Estimates out page, the "Estimate sent" card, setting a send aside (Rule 56). Database change applied Dec 28. Behind `estimates_out`, on for Chris only. |
+| 5 | profitbuild-dash #265 | A next step and an owner for a job with no lead; Log touch on a job (Rule 57). Database change applied Dec 28. Same flag. |
+| 6 | rcg-skills #3 | The mail check reads the app's list, judges no mail, logs what came after a send on the job, sets nothing. Merge last. |
+
+The three database changes are additive and are live already (migrations `20261228034529`, `20261228041327`,
+`20261228044423`). The screens appear when the app is published in Lovable, and only for an account with the flag.
+
+**What the numbers were when this was written (production, Dec 28):** 73 jobs at Estimating; 21 with a send on
+record, 52 with none; 15 of the 21 quiet (14 days or more with no word); 3 sent more than once; 2 linked to a
+lead. A plan run of the new cloud job on real data found 192 sent proposals it would put on record on its
+first live run, so "52 with none" should fall sharply that morning.
+
+**Still open, for a person:**
+
+- **A send nobody mailed with the job number.** An estimate that went by portal, text or hand, or in a file not
+  named with its job number, cannot be put on record by anyone. Buckeye Home Health (225-216) is the live
+  case: the chat logged "estimate sent" on Dec 2, and the app has no send for it. The morning note keeps its
+  clock and says the send is not on record; the Estimates out page lists the job under "no send on record".
+  Letting a signed-in person add a send by hand is a small change, and a decision: it would be a send with no
+  proof behind it, and it must never count as proof for loading an estimate (Rule 53).
+- **Job 225-221** carries a May 11 2026 send of a file that names a different job. It can be set aside from the
+  job's Estimates tab once #264 is published. Nothing sets it aside for you.
+- **Why the Dec 27 morning run failed** is still unknown (10.2 item 10). The new runner prints the reason on
+  the run's page the next time.
+- **After the profitbuild-dash PRs merge**, the planner file in `rcg-gdrive-monitor` should be rebuilt once from
+  `main`, so its first line names a commit that exists there. The code will be the same.
+- **Not checked on a real phone, and not in a signed-in browser against production.** The screens were checked
+  in a phone-sized browser on faked data.
