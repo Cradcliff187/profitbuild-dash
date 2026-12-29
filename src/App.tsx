@@ -47,6 +47,7 @@ const FieldMedia = lazy(() => import("./pages/FieldMedia"));
 const Mentions = lazy(() => import("./pages/Mentions"));
 const BranchBids = lazy(() => import("./pages/BranchBids"));
 const EstimatesOut = lazy(() => import("./pages/EstimatesOut"));
+const Finds = lazy(() => import("./pages/Finds"));
 const BranchBidDetail = lazy(() => import("./pages/BranchBidDetail"));
 const Reports = lazy(() => import("./pages/Reports"));
 const AllExpensesLineItemsReport = lazy(() => import("./pages/AllExpensesLineItemsReport"));
@@ -164,6 +165,7 @@ const App = () => (
                   {/* Leads Routes (primary). Legacy /branch-bids/* paths redirect below for back-compat. */}
                   <Route path="leads" element={<LazyRoute component={BranchBids} />} />
                   <Route path="estimates-out" element={<LazyRoute component={EstimatesOut} />} />
+                  <Route path="finds" element={<LazyRoute component={Finds} />} />
                   <Route path="leads/:id" element={<LazyRoute component={BranchBidDetail} />} />
                   <Route path="leads/:id/capture" element={<LazyRoute component={BidPhotoCapture} />} />
                   <Route path="leads/:id/capture-video" element={<LazyRoute component={BidVideoCapture} />} />

@@ -63,6 +63,7 @@ const getPageTitle = (pathname: string): string => {
     '/field-media': 'Field Media',
     '/leads': 'Leads',
     '/estimates-out': 'Estimates out',
+    '/finds': 'Finds',
     '/mentions': 'Notifications',
     '/role-management': 'Role Management',
     '/sms': 'Send SMS',
