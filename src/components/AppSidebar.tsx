@@ -40,6 +40,7 @@ import {
   CalendarRange,
   Sun,
   Handshake,
+  Send,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRoles } from "@/contexts/RoleContext";
@@ -96,6 +97,7 @@ export function AppSidebar() {
   // they ask for its flag (a field worker's phone saved two requests a load).
   const { enabled: crewDispatchEnabled } = useDbFeatureFlag("crew_dispatch_board", { ask: isAdmin || isManager });
   const { enabled: fieldHomeEnabled } = useDbFeatureFlag("field_worker_v2");
+  const { enabled: estimatesOutEnabled } = useDbFeatureFlag("estimates_out", { ask: isAdmin || isManager });
 
   const collapsed = state === "collapsed";
   
@@ -177,6 +179,8 @@ export function AppSidebar() {
       abbrev: "S",
       items: [
         { title: "Leads", url: "/leads", icon: Handshake, show: isAdmin || isManager },
+        // Every estimate that is out, on one page (Rule 56). Behind a flag while it is new.
+        { title: "Estimates out", url: "/estimates-out", icon: Send, show: (isAdmin || isManager) && estimatesOutEnabled },
       ],
     },
     {
@@ -251,7 +255,8 @@ export function AppSidebar() {
       const fullUrl = location.pathname + location.search;
       return fullUrl === url;
     }
-    return location.pathname.startsWith(url);
+    // A whole path segment, not a text prefix: "/estimates" must not light up on "/estimates-out".
+    return location.pathname === url || location.pathname.startsWith(`${url}/`);
   };
 
   const renderNavGroup = (group: NavGroup, showSeparator: boolean = true) => {

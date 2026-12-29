@@ -5,7 +5,9 @@ import {
   formatLeadSource,
   formatLeadSourceLine,
   formatLeadStage,
+  formatTimelineWriter,
   isLeadClosed,
+  timelineSummary,
 } from '../leadLabels';
 import { LEAD_CLOSED_REASONS, LEAD_SOURCES, LEAD_STAGES } from '@/types/bid';
 
@@ -57,5 +59,22 @@ describe('buildStageUpdate — mirrors the DB CHECK (stage = closed) = (closed_r
     }
     expect(isLeadClosed('closed')).toBe(true);
     expect(isLeadClosed('talking')).toBe(false);
+  });
+
+  it('names the helper that logged a row, and nobody for a row typed in the app', () => {
+    expect(formatTimelineWriter('rcg-sales-mail-check')).toBe('Mail check');
+    expect(formatTimelineWriter('rcg-sales-chat')).toBe('Sales chat');
+    expect(formatTimelineWriter('app')).toBeNull();
+    expect(formatTimelineWriter('backfill:bid_notes')).toBeNull();
+    expect(formatTimelineWriter(null)).toBeNull();
+  });
+
+  it("cuts the mail check's estimate tail from a summary, and nothing else", () => {
+    expect(timelineSummary('Matt Radcliff to Robin Brandon: IT quote [looks like the estimate: 225-230 UC IT Add-ons - Proposal.pdf]'))
+      .toBe('Matt Radcliff to Robin Brandon: IT quote');
+    expect(timelineSummary('From David Kerns: Re: Estimate for the restrooms')).toBe('From David Kerns: Re: Estimate for the restrooms');
+    expect(timelineSummary('Re: [EXTERNAL] plans attached')).toBe('Re: [EXTERNAL] plans attached');
+    expect(timelineSummary('   ')).toBeNull();
+    expect(timelineSummary(null)).toBeNull();
   });
 });

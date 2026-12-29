@@ -21,7 +21,11 @@ import { HubRow } from "@/components/ui/hub-row";
 import { Skeleton } from "@/components/ui/skeleton";
 import { supabase } from "@/integrations/supabase/client";
 import { useProjectContext } from "@/components/ProjectDetailView";
+import { format } from "date-fns";
 import { useRoles } from "@/contexts/RoleContext";
+import { useDbFeatureFlag } from "@/hooks/useDbFeatureFlag";
+import { useJobEstimateSends } from "@/hooks/useJobEstimateSends";
+import { ordinalWord, summarizeSends } from "@/utils/estimateSends";
 import { isFeatureEnabled } from "@/lib/featureFlags";
 import { getExpiringQuotes } from "@/utils/projectDashboard";
 import { useScheduleTasks } from "@/components/schedule/hooks/useScheduleTasks";
@@ -172,6 +176,14 @@ export function MobileScheduleView({
     documentCount,
   } = useProjectContext();
   const showManage = isAdmin || isManager;
+  // When the proposal last went out, on the Estimates row (Rule 56). Office roles only, behind the
+  // flag: a field worker's phone asks for nothing here.
+  const { enabled: estimatesOutOn } = useDbFeatureFlag("estimates_out", { ask: showManage });
+  const { data: jobSends } = useJobEstimateSends(projectId, showManage && estimatesOutOn);
+  const sentSummary = summarizeSends(jobSends);
+  const sentBlurb = sentSummary
+    ? `Sent ${format(new Date(sentSummary.current.sent_at), "MMM d, yyyy")}${sentSummary.count > 1 ? ` · ${ordinalWord(sentSummary.count)} send` : ""}`
+    : null;
 
   const urlTab = searchParams.get("tab");
   const resolvedTab = urlTab ? (LEGACY_TAB_ALIASES[urlTab] ?? urlTab) : null;
@@ -418,7 +430,7 @@ export function MobileScheduleView({
           key: "estimates",
           icon: Calculator,
           label: "Estimates & quotes",
-          blurb: "Versions and vendor quotes",
+          blurb: sentBlurb ?? "Versions and vendor quotes",
           to: "estimates",
           count: estimates?.length || undefined,
         },

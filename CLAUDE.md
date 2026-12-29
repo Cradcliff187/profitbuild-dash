@@ -200,7 +200,7 @@ Always read full file contents (no truncation) before deploying via MCP. See `.c
 
 ## Database Migrations
 
-**413 sequential migrations** in `supabase/migrations/` (as of Dec 23, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
+**416 sequential migrations** in `supabase/migrations/` (as of Dec 28, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
 
 ### Critical Migration Rules
 
@@ -269,6 +269,7 @@ Compare to: `ls supabase/migrations/*.sql | wc -l`
 
 | `receipt_scan` | ✅ **ON globally** (Oct 27 2026, decided by Chris) | AI pre-fill of amount / vendor / date on Add Receipt (Rule 41). Pre-fill only, never gates Save. |
 | `time_entry_note_required` | ✅ **ON globally** (turned on by Chris, Dec 16 2026) | A note is required on a time entry for any work order and for job 225-065 (Rule 50). Never for sick, vacation or holiday time. Asked in a pop-up when left blank. |
+| `estimates_out` | ❌ **OFF globally**; ON for Chris's two accounts (Dec 28 2026) | The Estimates out page (`/estimates-out`, Sales), the "Estimate sent" card on a job (Rule 56) and the job's "Next step" card with Log touch (Rule 57). Admin and manager only either way. |
 
 *(Two more DB rows exist: `quickbooks_integration` has zero code consumers — dormant; `google_drive_import` gates the Drive import.)*
 
@@ -2068,11 +2069,17 @@ renumbered to match (`advance_project_counter` keeps the counter ahead either wa
 "In App" flag follows). Nothing in the Leads area and nothing the sales chat does may INSERT a `projects`
 row directly.
 
-**Estimates are NOT a system of record (decided by Chris).** No estimate has been created in the app since
-Sep 24 2026; pricing happens in the `rcg-bid` workbook and PDF in Drive. So: no `sent_at`, no promised-by
-column, no chase cadence, no auto-close of the 85 `sent` rows (they may be closed by hand, never by code).
-Project and estimate statuses follow Matt's sheet via the tracker sync. Don't build anything that reads
-`estimates.status` as a sales signal.
+**An estimate's STATUS is not a sales signal; WHEN it was sent is on record (reworded Dec 28 2026, after
+Rules 53 and 55).** Pricing happens in the `rcg-bid` workbook and the PDF in Drive; no estimate has been typed
+into the app since Sep 24 2026, and one loaded from its budget sheet stays `draft` after it was sent and won.
+So nothing may read `estimates.status` as a sales signal, and there is still no promised-by column, no chase
+cadence and no auto-close of the 85 `sent` rows (they may be closed by hand, never by code). Project statuses
+follow Matt's sheet via the tracker sync. What the app DOES hold is the fact that a proposal went out:
+`estimate_sends`, one row per message, for every job, won or not (Rule 55). That table is the only sent date:
+do not add a `sent_at` to `estimates`. *As first written (Nov 24 2026) this paragraph said "no `sent_at`" and
+"estimates are not a system of record"; Rule 53 (Dec 22) then made the send a recorded fact, and the two read
+as a contradiction. Reworded on Chris's "Do your best let's finish" (Dec 28 2026), taking call 1 of
+docs/ESTIMATES_OUT_REVIEW.md section 10.6 as recommended there.*
 
 **`lead-alert` lives in the repo now** ([supabase/functions/lead-alert/index.ts](supabase/functions/lead-alert/index.ts),
 transcribed from deployed v6; deploy from here next time). It reads ONLY the website's `contact_submissions`
@@ -2294,16 +2301,19 @@ could be Chris's email, really, any of those ... but it needs to be like, here's
 estimate" once the proposal went out to the customer.
 
 - **The rule (one definition, twice)**: proof = a SENT message from an RCG mailbox, to at least one address outside RCG, carrying a
-  PDF whose file name starts with the job number and says Proposal or Estimate ("225-210 UC Health EAP - Proposal.pdf"). A forward
+  PDF whose file name starts with the job number and says Proposal or Estimate ("225-210 UC Health EAP - Proposal.pdf"), or says
+  Revised followed by a date ("225-202 UC Emil Frank 3rd Floor - Revised 12_4_2026.pdf", added Dec 28 2026). A forward
   inside the company, mail to Matt's or Chris's personal address, an invoice, a sub's proposal or another job's file is not proof.
   `isProofOfSend()` in [decide.ts](scripts/estimate-sync/decide.ts) and `estimate_sync_valid_sends()` in the database are the same
-  rule: change both or neither. `estimate_sync_load` answers `held / not_sent` without it, whatever calls it.
+  rule: change both or neither, and add the case to [proofCases.ts](scripts/estimate-sync/proofCases.ts) first (Rule 55).
+  `estimate_sync_load` answers `held / not_sent` without it, whatever calls it.
 - **`estimate_sends`** (migration `20261222184245_estimate_sends_and_sent_proof`, readable SQL in [docs/estimate-sends.sql](docs/estimate-sends.sql)
   and [docs/estimate-sync-functions.sql](docs/estimate-sync-functions.sql)): one row per message that carried an estimate (who sent
   it, when, to and cc, subject, attachment name, the message ids). `origin` is `mailbox` (found by the sync) or `app` (reserved for
   sending from RCG Work). Admin and manager can read it; there is no insert, update or delete policy: rows are written only by
-  `estimate_sync_load` and `estimate_sync_record_sends` (which adds proof to an estimate already loaded from that sheet and never
-  touches the estimate). Nothing calculates from it. Shown on a project's Estimates tab by
+  (and, since Dec 28 2026, set aside only by `estimate_send_set_aside`, Rule 56)
+  `estimate_sync_load`, `estimate_sync_record_sends` (which adds proof to an estimate already loaded from that sheet and never
+  touches the estimate) and, since Dec 28 2026, `estimate_sends_record` (any job, Rule 55). Nothing calculates from it. Shown on a project's Estimates tab by
   [`EstimateSentLine`](src/components/estimates/EstimateSentLine.tsx) through [`useEstimateSends`](src/hooks/useEstimateSends.ts);
   a sheet-loaded estimate with no row reads "No record that this estimate was sent to the customer."
 - **What is read from mail**: headers and attachment FILE NAMES of sent mail only, never a body or an attachment, from matt@, tony@,
@@ -2370,6 +2380,122 @@ the service key on the two AI functions before anything else. Check any time wit
 database tools (read, run SQL, apply a migration, logs, advisors) that run without an approval prompt in any session opened on
 this repo. Chris, Dec 23 2026: "Everything equals approved. There's no need to ask me." Deploying an edge function, creating a
 branch or project, and pausing the project are not on the list.
+
+### 55. One record of when an estimate went out: a send belongs to the JOB (Dec 28 2026)
+
+Chris, Dec 27 2026: "one rule for 'this e-mail is the estimate', one record of when it went out, and one place in the app where I
+can see every estimate that is out and unanswered, including jobs with no lead and jobs not won yet." Review, evidence and the four
+calls: docs/ESTIMATES_OUT_REVIEW.md (PR #232). Built on his "Do your best let's finish" (Dec 28), each call taken as that review
+recommended. Readable SQL, checks and undo: [docs/estimate-sends-one-record.sql](docs/estimate-sends-one-record.sql) (migration
+`20261228034529_estimate_sends_one_record`) and [docs/estimate-sync-functions.sql](docs/estimate-sync-functions.sql).
+
+**The failure it closes.** Rule 53's record could only sit beside an estimate loaded from its sheet, and that happens only once a
+job is won. A job still at Estimating (73 of them that day) had nowhere to hold "the proposal went out", so the weekday mail check
+kept its own marks on the job's timeline: two records of one fact, by two rules, neither complete (10 sends in one and not the
+other, 29 the other way round).
+
+- **`estimate_sends.project_id` is required; `estimate_id` is optional.** A send is on record for any construction job. The
+  estimate is filled in when the job has one loaded from its sheet (`estimate_sync_load` ties the job's earlier sends to it), and
+  is cleared, not cascaded, when that estimate is deleted: taking a draft out no longer erases the proof it was sent. One row per
+  job + mailbox + message + file name.
+- **`estimate_sends_record(payload, written_by)`** records sends for one job, whatever its status. Same rule
+  (`estimate_sync_valid_sends`), same caller gate as the other sync functions, `anon` revoked. It writes `estimate_sends` and
+  nothing else: no estimate, no project, no status, no next step (Rule 44).
+- **The planner lists `sends` for every job the app has** ([decide.ts](scripts/estimate-sync/decide.ts) `decideSends`), comparing
+  message by message with what `estimate_sync_state()` reports in `sends_on_file`. It used to compare counts, so one send on file
+  and a different one in the mail looked like nothing new. Loading an estimate is still for won jobs only. A sent proposal whose
+  job number the app does not have is listed (`notInApp`), never recorded.
+- **One list of examples for the rule**: [proofCases.ts](scripts/estimate-sync/proofCases.ts). vitest runs it through
+  `isProofOfSend()`; `npx tsx scripts/estimate-sync/print-proof-cases-sql.ts` prints a query that runs it through the database
+  function and returns the cases it gets wrong. Dec 28 2026: 35 of 35 agree. **Before changing the rule, add the case, then
+  replay the rule over the stored rows** (the check is in the docs file): that day all 26 sends on file still passed.
+- **"Revised" (call 4).** The rule now takes the word Revised followed by a date. It missed 225-202's revised proposal of Dec 4
+  2026 because that file name says neither Proposal nor Estimate. "Revised" before any other word ("Revised Drawings") is refused.
+  The trade: a revised drawing set named with a date and sent to a customer would count as a send. A person can set a send aside.
+- **Backfill, one time**: the 45 sends the mail check had marked on jobs went through the rule. 44 pass, 16 were already on record,
+  28 were added (24 on jobs at Estimating). The one refused went only to Matt's personal mail. 26 rows on 16 jobs became 54 on 40.
+- **Sends are counted as messages** (`messageCount`): two proposal files in one e-mail are one send with two files.
+- **Still to change outside this repo** (each its own PR): the reader and runner in `rcg-gdrive-monitor` (search for "revised",
+  call `estimate_sends_record`, rebuilt bundle), and the mail check in `rcg-skills` (stop marking sends, read the app's list).
+  Until the first lands, new sends on jobs at Estimating are not picked up by the daily job; the table and functions are ready.
+
+**Known wrong row, left for a person:** job 225-221 ("Psych Door Replacement") carries a May 11 2026 send of "225-221 UC 1st floor
+Rigeway Refresh - Proposal.pdf", 206 days before that job existed. The number on the file looks mistyped (225-121 is "UC 1st floor
+Business Center"). The rule cannot know that. It is not deleted: setting a send aside is a person's act (Rule 56: open the job's
+Estimates tab, "Set aside", say why).
+
+**Pitfalls:** don't write `estimate_sends` except through the three functions (and the future send-from-the-app function); don't
+make `estimate_id` required again or the FK cascading; don't judge "is this the estimate" anywhere else (the Python reader casts a
+wide net, the database decides); don't compare sends by count; don't let recording a send move a status, a stage or a next step.
+
+### 56. Estimates out: one page for every estimate that is out; a person can set a send aside (Dec 28 2026, behind `estimates_out`)
+
+Chris, Dec 27 2026: "one place in the app where I can see every estimate that is out and unanswered, including jobs with no lead and
+jobs not won yet", and, on an estimate sent more than once, "the later send should read as the current one, the follow-up count
+should start from it, every send should stay on record." Built on his "Do your best let's finish" (Dec 28). Readable SQL, checks and
+undo: [docs/estimates-out.sql](docs/estimates-out.sql) (migration `20261228041327_estimates_out`).
+
+- **"Out" is defined once, in the database.** `sales_estimates_out()` returns every construction job whose status is Estimating,
+  with its **current send** (the newest message not set aside), how many messages carried it, the days since, the newest contact
+  logged after it (`heard_at`: an e-mail in, a call, a text, a meeting or a site walk, on the job or on a lead linked to it) and
+  `quiet` (14 days or more since the later of the two). The 14 lives in that function and nowhere else; there is no 3 / 10 / 21 / 45
+  ladder. A job leaves the list only when its status changes, which follows Matt's sheet (Rule 46). The app works none of it out
+  again: [`estimatesOut.ts`](src/utils/estimatesOut.ts) only counts, filters and orders what the function returned.
+- **The page**, `/estimates-out` ([EstimatesOut.tsx](src/pages/EstimatesOut.tsx), Sales group, admin and manager): tiles are counts,
+  never dollars (Out, Quiet, Heard from since, No send on record) and a tap filters; the list rests on longest out first; jobs with
+  no send stay closed until asked for; a row opens the job's Estimates tab; Back keeps the tile, the search and the order. One
+  request, no live listener.
+- **On the job**: [`JobEstimateSendsCard`](src/components/estimates/JobEstimateSendsCard.tsx) sits at the top of the Estimates tab,
+  for a job with no estimate in the app as much as any other. It reads `estimate_sends` by JOB: the current send, the earlier ones
+  one tap away, the ones set aside with their reason, and a read-only list of what is logged on the job (the `lead_timeline` rows
+  whose target is the job; nothing showed them before). On the phone hub the Estimates row reads "Sent Oct 22, 2026 · second send".
+- **Setting a send aside is a person's act.** `estimate_send_set_aside(send_id, reason, restore)` takes a signed-in admin or manager
+  and a reason. A caller with no user (a job, the chat) is refused, and the service key cannot run it at all. It goes by MESSAGE
+  (every file that message carried), and writes a note on the job's timeline saying who did it and why. A send set aside stays on
+  record, so the daily job never records it again (`estimate_sync_state` reports it with `set_aside`); it is not the current send,
+  is not counted, and is not proof for loading an estimate (`estimate_sync_load` in the database, `liveProofsFor` in the planner).
+  Put back undoes it and is logged the same way.
+- **The flag** gates the page, the menu entry, the card and the hub line. Off, none of them asks the database for anything.
+- **Menu highlight**: an entry lights up on a whole path segment now (`/estimates` no longer lights up on `/estimates-out`).
+- **Nothing here acts** (Rule 44): no stage moves, nothing closes, no follow-up is set. A next step and an owner for a job with no
+  lead are Rule 57.
+
+**Pitfalls:** don't work out "current", "quiet" or the day counts in the app, and don't add a second number beside the 14; don't let
+anything but a signed-in person set a send aside, and never delete a send to correct it; don't show dollars on the tiles; don't
+put a live listener on the page; a new screen that shows sends reads `set_aside_at` and leaves those out
+(`summarizeSends` does); after any change under `scripts/estimate-sync/` rebuild the bundle in `rcg-gdrive-monitor` (Rule 53).
+Check: `scripts/mobile-harness/estimates-out.mjs`; unit tests `estimatesOut.test.ts`, `estimateSends.test.ts`,
+`estimateSyncDecide.test.ts`.
+
+### 57. A job with no lead gets its own next step and owner; a touch can be logged on a job (Dec 28 2026, behind `estimates_out`)
+
+Call 2 of docs/ESTIMATES_OUT_REVIEW.md, taken as that review recommended on Chris's "Do your best let's finish" (Dec 28). Only 2 of
+the 73 jobs at Estimating are linked to a lead, so "who follows this up, and when" had nowhere to live for the other 71. Readable
+SQL, checks and undo: [docs/job-next-step.sql](docs/job-next-step.sql) (migration `20261228044423_job_next_step`).
+
+- **Where it lives**: `job_next_steps`, ONE ROW PER JOB (next step, due date, owner). Not on `projects` (field workers read project
+  rows, and every write there fires the project triggers) and not on a made-up lead (Rule 45). Admin and manager can read it; it has
+  no write policy and is written only by `sales_set_job_next_step(project_id, text, due_date, owner_user_id, written_by)`. All three
+  values are given each time; all three empty removes the row.
+- **A person writes every value** (Rule 44). The function takes the app and the Sales chat (it records what a person said) and
+  **refuses the mail check by name**: call 3 was "the mail check keeps proposing", so its writer name cannot set a next step here.
+  Nothing sets a date on a clock.
+- **One rule for which next step a job shows**, in `sales_job_next_step(project_id)`: the job's own when it has one, otherwise the
+  next step of an OPEN lead linked to it (`on: 'lead'`), otherwise none. `state` (overdue, due today) is derived there from the due
+  date. The Estimates out list carries the same answer as each job's `next_step`; the app does not work it out again.
+- **On the job**: [`JobNextStepCard`](src/components/estimates/JobNextStepCard.tsx) under the Estimate sent card: the step, its due
+  mark, the owner, Edit, Done (clears the step, keeps the owner, opens Log touch) and **Log touch**, which writes one
+  `lead_timeline` row whose target is the job (same table and shape as a touch on a lead) and saves the next step typed with it.
+  A job with an open lead keeps its follow-up on the lead: the card shows it, says so, links to the lead and edits nothing.
+- **On the Estimates out page**: a fifth tile, Follow-up due (overdue or due today); each row says "Next: ... · due · who", or "No
+  next step"; an order by follow-up date. A reply, call or meeting logged on the job is what "Heard from since" and "quiet" read.
+- `sales_set_next_step` (Rule 46) is unchanged and is still for leads.
+
+**Pitfalls:** don't put a next step on `projects`, and don't make a lead to hold one; don't write `job_next_steps` except through
+the function; don't let an unattended job set a next step (the mail check is refused, and a new one must be refused the same way);
+don't show a job's own step and its lead's step side by side (one rule, one answer); don't clear what was typed before the save is
+known to have worked (Gotcha #89); the dialogs with a text box stay pinned near the top on a phone (Rule 50's lesson).
+Checks: `scripts/mobile-harness/job-next-step.mjs`, `estimates-out.mjs`; unit tests `estimatesOut.test.ts`.
 
 ---
 
@@ -2452,6 +2578,10 @@ Set in Supabase Dashboard → Settings → Edge Functions → Secrets:
 | `.cursorrules` | Cursor IDE pointer to `CLAUDE.md` + Cursor-specific MCP tool names |
 | `.claude/settings.json` | Shared Claude Code settings: the database tools that run without an approval prompt (Rule 54) |
 | `docs/close-public-key-access.sql` | What the public key could reach, the SQL that closed it, checks, undo, and how to turn the AI assistant back on |
+| `docs/estimate-sends-one-record.sql` | Sends belong to the job (Rule 55): the table change, the one-time backfill, checks, undo |
+| `docs/estimates-out.sql` | Estimates out (Rule 56): the read function, setting a send aside, the flag, checks, undo |
+| `docs/job-next-step.sql` | A next step and an owner for a job with no lead (Rule 57): the table, the two functions, checks, undo |
+| `scripts/estimate-sync/proofCases.ts` | The one list of examples for "this e-mail is the estimate", checked against the planner and the database |
 | `supabase/FEATURE_FLAGS_STATUS.md` | Current feature flag states |
 | `DEV_CLEAN_RELOAD.md` | Clearing stale dev cache (service worker) |
 | `docs/` | 200+ documentation files organized by feature area |
@@ -2754,6 +2884,8 @@ Use this list when doing periodic documentation reviews:
 98. **Phones cannot show a PDF inside a page; the next-stop bar is `fixed` on phones; `viewport-fit` was left alone (Dec 16 2026)** — three decisions from the phone work (plan D11, D12, D13). (a) **PDFs.** An iPhone or iPad draws only page 1 of a PDF in an `iframe`, with no scroll or zoom, and Android Chrome draws nothing. [`PdfPreviewModal`](src/components/PdfPreviewModal.tsx) therefore shows no frame on a touch device: one large **Open PDF** link (`<a target="_blank">`, a real link, not `window.open`) plus Download. Which devices: [`prefersNativePdfViewer()`](src/utils/nativePdfViewer.ts) — coarse pointer, or a phone / tablet user agent, or an iPad calling itself a Mac. A new PDF preview uses this component; never put a PDF `iframe` in front of a phone user. A PDF held only in memory (`pdfBlob`, no link) keeps the frame, because another app cannot open it; no caller passes one today. (b) **Next-stop bar.** On a phone the window scrolls, not `<main>`, so `sticky` inside `<main>` never engages (Gotcha #80). [`NextStopChip`](src/components/field/NextStopChip.tsx) is `fixed top-[67px]` below `md` (AppLayout's phone header height) with a 61px placeholder in the page, and only while there is a stop to show; every state of the bar is built to that height. If the header height or the bar's padding changes, change both numbers. Tablets and up are unchanged. A `sticky` bar anywhere else in a page will scroll away on a phone for the same reason: pin it this way or accept it. (c) **`viewport-fit=cover` is NOT set, on purpose.** It would move every safe-area padding at once and, under the `black-translucent` status bar, the header too; it cannot be checked without a real iPhone. Do not add it without looking at every main screen's top and bottom on one. Check: `scripts/mobile-harness/pinned-chip-pdf.mjs`; unit tests `src/utils/__tests__/nativePdfViewer.test.ts`.
 
 99. **App updates have ONE owner: `src/utils/appUpdate.ts` (Dec 16 2026)** — Chris: "it just seems like a mess and it doesn't really click." Two pieces of code did not know about each other: `main.tsx` registered the service worker and showed its own "Update Available / Reload Now" toast, and Settings showed a second "Update Available / Update Now" toast a second earlier. On a phone the two stacked and the first button could not be tapped; the Settings card never said an update was ready; the buttons were 24px tall; and both actions waited on the browser with no time limit (a new service worker is held in "waiting" while requests are in flight, so a tap could do nothing at all). Now: (a) **one module** holds the state ([`useAppUpdate()`](src/hooks/useAppUpdate.ts)), the check (`/version.json` different from the running version — Gotcha #46 — or a downloaded service worker; at start, on return to the app, on opening Settings, on a tap) and the one switch path, `applyUpdate()`: every step has a time limit and the tap always ends in a reload. A record of the attempt lets the next load say "RCG Work is up to date" or "The update did not finish" with Try again (which clears the saved files first). (b) **One prompt**, [`AppUpdatePrompt`](src/components/AppUpdatePrompt.tsx), mounted once inside the router: hidden while the Settings card's own row is on screen, and while a dialog or sheet is open or something on the page has been edited (it must never sit on a Save button); closing it keeps it away for an hour. (c) The app switches **by itself only at a quiet moment** (`isQuietMoment`, unit-tested): just opened, reopened after two or more minutes away, or on the sign-in page; before the first touch; nothing edited, no dialog open, no cursor in a field that holds text, no filled text box on the page (a dictated note is never typed), no camera or file picker opened in the last 30 minutes, online, open in one window only, nothing in the offline queue (asked through `startAppUpdates({ hasWorkInProgress })`; the queue code is not touched). Otherwise the person gets the prompt. An automatic switch uses only the instant hand-over; if that has not happened in 3 seconds it goes back to the prompt and never clears files or reloads uninvited. **Rules**: never add another update toast, another `serviceWorker.register`, or another reload-for-a-new-version path — extend the module; never reload an open page for an update outside `isQuietMoment`; a new kind of work a reload would lose (a draft store, an upload queue) is added to the quiet test, not given its own prompt; `skipWaiting` / `clientsClaim` stay `false` in `vite.config.ts`; a toast that can be shown and hidden in quick succession needs a fresh id per showing and the hide repeated (sonner adds a toast on a timer, so an early dismiss is lost). **A `document` listener that runs before React must not update a store React reads in the same tick**: the module's capture-phase `input` listener did, React redrew the Settings fields before it had read the keystroke, and the first character typed was lost (caught by `no-blank-reloads.mjs`; the notice is now sent from a `setTimeout`). The deploy box (Publish pending / In sync) is admin-only. **Testing**: [`scripts/mobile-harness/app-update.mjs`](scripts/mobile-harness/app-update.mjs) — part 1 on the dev server with a faked `/version.json` and a fake clock; part 2 builds the app twice and runs real service workers. After a service worker changes hands, Playwright stalls on any navigation while requests are intercepted (old code and new alike), so part 2 uses one browser per case and never navigates after an update. Unit tests: `src/utils/__tests__/appUpdate.test.ts`. Not checked on a real phone or the installed home-screen app at ship time. **A screen's code file that fails to load is part of this (added Dec 17 2026, from a real report).** Once a newer build is published the old build's files are gone from the server (it answers 404), so a page still running the old build fails the first time it opens a screen it had not loaded yet: an iPhone shows "Importing a module script failed." The shared error boundary's Try Again only resets React state, and a failed `lazy()` import stays failed, so that button could never fix it. Now [`recoverFromMissingFile()`](src/utils/appUpdate.ts) is the one place that deals with it: by itself it loads the page again once (not over typed text, not with no signal, not twice within 30 seconds, and it never clears saved files); the error boundary shows [`MissingFileScreen`](src/components/MissingFileScreen.tsx) for these errors (`isMissingCodeFileError`), whose Reload button takes the same path as Update. Rules: do not gate the recovery on "a new version is known" (the first build of this did, and the failure arrives before the version check more often than not); do not put a Try Again that only resets state in front of a failed code file; a new error boundary gets this for free only if it is the shared `ErrorBoundary`. A phone still running a build from before this change shows the old dead screen once more after a publish: closing the app fully and reopening it is the way out.
+
+100. **The page has a start guard: a main file that does not arrive must never leave a blank white screen (Dec 28 2026)** — Chris: after a publish, the iPhone app "just turns white screen, like it's not resetting it". Until the app's main file has run, none of the app's code exists: no error boundary, no update check, no Reload button (everything in Gotcha #99 lives inside that file). `index.html` was an empty `<div id="root">` and one script tag, so a main file that failed to load was a white page that only closing the app could clear. Reproduced with two real builds and real service workers: the phone's saved page is the old one, its main file is gone from the phone and from the server (the server answers 404 for an old build's files the moment a new one is published) → blank, and blank again on the next open. **Not reproduced: how an iPhone gets into that state.** Chromium keeps the old files in its ordinary cache and orders the hand-over so that it does not; no iPhone was available. The likely route is the new service worker taking over (it deletes the old build's saved files as it does) between the old page being handed out and that page asking for its files. **The guard** is a small inline script in the BODY of `index.html` (Lovable's Publish dialog rewrites the head only, Gotcha #31), plus a `#boot` element beside `#root`. It needs no file of its own. It stands down the moment `#root` gets its first child. Before that: "Opening" fades in after 1.5 seconds; when the main script (or a file it cannot start without) fails to load it first asks the server for `/version.json`; if the server answers, it drops the saved copy of the page, unregisters the service worker and loads the page again, **once** (`sessionStorage['rcg-start-guard-reloaded']`, 60 seconds); if not, or the second time, or when nothing is drawn after 12 seconds, it shows a plain screen with a 48px **Reload** button (that tap clears all saved files, like the from-scratch path in `appUpdate.ts`, again only if the server answers; with no answer it is a plain reload). **Nothing saved on the phone is removed unless the server answers at that moment**: with no signal the saved copy is the only way the app opens at all. What it did is written to `localStorage['rcg-app-start-problem']`; `appUpdate.ts` reads it (`parseStartProblem`, state `startProblem`) and Settings → App Updates shows it for two weeks ("Last trouble opening the app: …"). **Rules**: keep the guard inline and in the body, above the app's script tag; never make it import or fetch anything; never put anything into `#root` from `index.html` (the guard and the tests read "has the app drawn" from `#root` having a child); it acts only before the first draw, everything after that belongs to `appUpdate.ts` (Gotcha #99's "one owner" rule stands, this is the one piece that cannot live in a file that may not arrive); it never reloads by itself twice in a row, and never removes a saved file without an answer from the server; the two storage key names are shared with `appUpdate.ts` and must match; its screen stays below z-index 99999 so the dev server's own error overlay is on top. **What it cannot fix**: a load where the page itself never arrives (pure white, no "Opening" after two seconds). That is now a different, recognisable picture; if it is ever reported, the next lever is in the hand-over (reload only once the new worker reports `activated`). **When someone reports a white screen**: ask whether "Opening" or a Reload screen appeared, and read the line on Settings → App Updates. Check: `scripts/mobile-harness/start-guard.mjs` (part 1 dev server, part 2 `UPDATE_BUILDS=a,b` with real service workers; against builds made before this change part 2 shows the blank screen); unit tests in `src/utils/__tests__/appUpdate.test.ts`. Not checked on a real iPhone.
 
 ---
 
