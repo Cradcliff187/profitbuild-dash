@@ -2565,8 +2565,10 @@ had nowhere to go, because leads, next steps and jobs are in this database.
   rolled back). **Not switched: "RCG Sales - socials read"**, which runs on the office PC and takes a new prompt only from a Claude
   chat on that PC; its prompt is ready in rcg-skills `skills/rcg-sales/references/socials-read-task-prompt.md`. Until it is saved,
   that task still adds its finds to the board's table: run the same copy again for those ids (it changes nothing already here).
-  The copy never carries an answer by itself, and an answer a chat still writes in the board's table is read by nothing: it has
-  to be given again here. The board's page was uploaded to Netlify that day too, so its Sales page carries the link to `/finds`.
+  The copy never carries an answer by itself. Since that evening the board's table refuses a new answer (yes, no, later, the
+  note) and its error names `sales_answer_find` here, so a chat still following the old instructions cannot leave one where
+  nothing reads it (board migration `sales_finds_answers_moved`, record in rcg-daily `schema/applied/`); facts can still be added
+  there. The board's page was uploaded to Netlify that day too, so its Sales page carries the link to `/finds`.
 
 **Pitfalls:** don't write `sales_finds` except through the functions; don't let anything unattended answer a find (a new task
 must be refused by name the same way); don't close, hide or re-score a find on a clock; don't make a job from a yes; don't hide
