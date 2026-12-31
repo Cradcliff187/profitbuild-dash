@@ -2558,9 +2558,15 @@ had nowhere to go, because leads, next steps and jobs are in this database.
   back). The 102 finds then in the board's table were copied with `sales_import_finds`, ids kept (highest 109); the same sum over
   every fact column was taken in both databases and is equal (the check is in the docs file). Three answers given in the board's
   table that morning (finds 96, 100 and 107, all no, Chris by voice in the Co-Work Manager chat) were carried across through
-  `sales_answer_find` with his words as the note. That day: 85 waiting (one with a due date), 14 ran out, 3 no. **Until the scout
-  is switched to write here**, a new find still lands in the board's table: run the same copy again for the new ids (it changes
-  nothing already here), and carry any answer given there the same way. The copy never carries an answer by itself.
+  `sales_answer_find` with his words as the note. That day: 85 waiting (one with a due date), 14 ran out, 3 no. **The scout was
+  switched the same day**: the scheduled tasks "RCG Sales - daily scout" and "RCG Sales - Monday pipeline review" name this database
+  in their own prompts (both run in the cloud), and the scout's note carries "N waiting, M with a date" for the board. The first
+  scout run that writes here is the next weekday at 5:00 AM Eastern; a find it adds gets id 111 or higher (110 went to a test that
+  rolled back). **Not switched: "RCG Sales - socials read"**, which runs on the office PC and takes a new prompt only from a Claude
+  chat on that PC; its prompt is ready in rcg-skills `skills/rcg-sales/references/socials-read-task-prompt.md`. Until it is saved,
+  that task still adds its finds to the board's table: run the same copy again for those ids (it changes nothing already here).
+  The copy never carries an answer by itself, and an answer a chat still writes in the board's table is read by nothing: it has
+  to be given again here. The board's page was uploaded to Netlify that day too, so its Sales page carries the link to `/finds`.
 
 **Pitfalls:** don't write `sales_finds` except through the functions; don't let anything unattended answer a find (a new task
 must be refused by name the same way); don't close, hide or re-score a find on a clock; don't make a job from a yes; don't hide

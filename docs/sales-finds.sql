@@ -492,8 +492,12 @@ WHERE f.flag_name = 'sales_finds'
 --   created and changed times equal too. The function listed finds 96, 100 and 107 as answered on the board
 --   (three no's, Chris by voice that morning); each was then recorded here with sales_answer_find, his words
 --   as the note, written_by 'co-work-manager-chat' (the chat that took them down).
---   To top up before the scout is switched: the same two statements for the new ids. A second copy of a find
---   already here refreshes its facts and leaves its answer alone.
+--   The scout and the Monday review were switched to this database the same day (their task prompts, in the
+--   cloud). The socials read runs on the office PC and was not: until its prompt is saved there (rcg-skills,
+--   skills/rcg-sales/references/socials-read-task-prompt.md) it still adds finds to the board's table.
+--   To top up: the same two statements for the new ids. A second copy of a find already here refreshes its
+--   facts and leaves its answer alone. sales_add_find was tried here on Dec 31 in a block that rolled itself
+--   back (a new find, then the same find again: one id, facts refreshed); that test used id 110.
 
 -- ---------------------------------------------------------------------------------------------------
 -- CHECKS (read-only)
