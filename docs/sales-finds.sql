@@ -1,5 +1,6 @@
 -- Finds: what the sales scout found, kept where a person can see it and answer it (Dec 29 2026).
 -- Migration sales_finds. CLAUDE.md Rule 58. Hand-off from the RCG Sales chat, 12/29/2026.
+-- Applied to production Dec 31 2026 as 20261231204927_sales_finds.
 --
 -- Chris, Dec 29 2026, looking at the board's Sales page: "I thought we did a daily run for sales leads.
 -- I'm not seeing any. Where are those stored at and how do I know about them?" and "We need to show these
@@ -479,13 +480,31 @@ WHERE f.flag_name = 'sales_finds'
   AND NOT EXISTS (SELECT 1 FROM public.feature_flag_user_overrides o WHERE o.flag_id = f.id AND o.user_id = pr.id);
 
 -- ---------------------------------------------------------------------------------------------------
+-- THE COPY (done Dec 31 2026; not part of the migration)
+-- ---------------------------------------------------------------------------------------------------
+--   There is no connection between the two databases, so the rows were read from the board's table
+--   (RCG Daily) eight at a time and handed to sales_import_finds as JSON, in id order:
+--     SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id) FROM (SELECT id, dedupe_key, found_on, kind, source, source_url,
+--       title, owner, location, scope, value_text, due_on, prebid_on, docs_how, why, score, first_move, created_by,
+--       created_at, updated_at, feedback FROM public.sales_finds WHERE id BETWEEN a AND b) t;        -- on the board
+--     SELECT public.sales_import_finds($copy$[ ... ]$copy$::jsonb, 'copy');                           -- here
+--   Result: 102 rows, ids 1 to 109, the sum below equal in both databases (4b3644dbf5384232d88223d026f6376c),
+--   created and changed times equal too. The function listed finds 96, 100 and 107 as answered on the board
+--   (three no's, Chris by voice that morning); each was then recorded here with sales_answer_find, his words
+--   as the note, written_by 'co-work-manager-chat' (the chat that took them down).
+--   To top up before the scout is switched: the same two statements for the new ids. A second copy of a find
+--   already here refreshes its facts and leaves its answer alone.
+
+-- ---------------------------------------------------------------------------------------------------
 -- CHECKS (read-only)
 -- ---------------------------------------------------------------------------------------------------
 --   Where the finds stand:
 --     SELECT f->>'state' AS state, count(*) FROM jsonb_array_elements(public.sales_list_finds(true)->'finds') f GROUP BY 1 ORDER BY 1;
---   The copy matches the board's table (run in BOTH databases, compare the one line each returns):
---     SELECT count(*), md5(string_agg(md5(concat_ws('|', id, dedupe_key, found_on, kind, source, source_url, title, owner,
---            location, scope, value_text, due_on, prebid_on, docs_how, why, score, first_move, created_by)), ',' ORDER BY id))
+--   The copy matches the board's table (run in BOTH databases, compare the one line each returns).
+--   The score is cast because the board's column keeps a score as it was typed (2) and this one keeps one
+--   decimal place (2.0); without the cast the two sums never agree:
+--     SELECT count(*), max(id), md5(string_agg(md5(concat_ws('|', id, dedupe_key, found_on, kind, source, source_url, title, owner,
+--            location, scope, value_text, due_on, prebid_on, docs_how, why, score::numeric(2,1), first_move, created_by)), '' ORDER BY id))
 --     FROM public.sales_finds;
 --   Who can reach it:
 --     SELECT has_table_privilege('anon', 'public.sales_finds', 'select'),                                              -- false

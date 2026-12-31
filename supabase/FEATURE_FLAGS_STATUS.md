@@ -132,8 +132,8 @@ WHERE flag_name = 'quickbooks_auto_sync';
 ## Finds (Dec 2026)
 
 **Flag Name**: `sales_finds`
-**Status**: ❌ **OFF globally**; ON for Chris's two accounts (per-user overrides) once the `sales_finds` migration is applied. Until then the flag row does not exist and the page is hidden.
-**Last Updated**: December 29, 2026
+**Status**: ❌ **OFF globally**; ON for Chris's two accounts (per-user overrides). The `sales_finds` migration was applied on December 31, 2026.
+**Last Updated**: December 31, 2026
 
 | Flag | Controls |
 |---|---|

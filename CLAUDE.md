@@ -200,7 +200,7 @@ Always read full file contents (no truncation) before deploying via MCP. See `.c
 
 ## Database Migrations
 
-**416 sequential migrations** in `supabase/migrations/` (as of Dec 28, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
+**417 sequential migrations** in `supabase/migrations/` (as of Dec 31, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
 
 ### Critical Migration Rules
 
@@ -270,7 +270,7 @@ Compare to: `ls supabase/migrations/*.sql | wc -l`
 | `receipt_scan` | ✅ **ON globally** (Oct 27 2026, decided by Chris) | AI pre-fill of amount / vendor / date on Add Receipt (Rule 41). Pre-fill only, never gates Save. |
 | `time_entry_note_required` | ✅ **ON globally** (turned on by Chris, Dec 16 2026) | A note is required on a time entry for any work order and for job 225-065 (Rule 50). Never for sick, vacation or holiday time. Asked in a pop-up when left blank. |
 | `estimates_out` | ❌ **OFF globally**; ON for Chris's two accounts (Dec 28 2026) | The Estimates out page (`/estimates-out`, Sales), the "Estimate sent" card on a job (Rule 56) and the job's "Next step" card with Log touch (Rule 57). Admin and manager only either way. |
-| `sales_finds` | ❌ **OFF globally**; ON for Chris's two accounts once the migration is applied (Dec 29 2026) | The Finds page (`/finds`, Sales): what the sales scout found, with yes / no / later (Rule 58). Admin and manager only either way. |
+| `sales_finds` | ❌ **OFF globally**; ON for Chris's two accounts (Dec 31 2026) | The Finds page (`/finds`, Sales): what the sales scout found, with yes / no / later (Rule 58). Admin and manager only either way. |
 
 *(Two more DB rows exist: `quickbooks_integration` has zero code consumers — dormant; `google_drive_import` gates the Drive import.)*
 
@@ -2513,7 +2513,8 @@ had nowhere to go, because leads, next steps and jobs are in this database.
 
 - **Where finds live**: `sales_finds`, here, beside the leads. Admin and manager can read it; it has no write policy and is written
   only through the functions below. The first seventeen columns are the board's table as it was, so the scout's call is unchanged.
-  The ids were kept in the copy (the daily notes cite a find by its id). The board's own table is frozen, not dropped.
+  The ids were kept in the copy (the daily notes cite a find by its id). The board's own table is kept, not dropped; nothing
+  should write to it once the scout is switched.
 - **One write path** (same shape and caller gate as Rule 46; `anon` revoked on all of it):
 
   | Function | Does |
@@ -2553,10 +2554,13 @@ had nowhere to go, because leads, next steps and jobs are in this database.
   (`findIdFromLeadSource`); no request.
 - **The board** (`rcg-daily`) keeps a count and a link only. It may not read this database (its own rule), so the count reaches it
   through the day's Sales note, which the scout writes.
-- **Status, Dec 29 2026**: the SQL was rehearsed on production in a transaction that rolled back (every check in the docs file
-  passed). At the time of this commit the migration had NOT been applied and the 100 rows had not been copied: the approval
-  prompt went unanswered. Until it is applied the flag row does not exist, so the page and its menu entry stay hidden and ask
-  the database for nothing. Update this line, the flag table above and the migration count when it is applied.
+- **Status, Dec 31 2026**: applied to production as `20261231204927_sales_finds` (rehearsed first in a transaction that rolled
+  back). The 102 finds then in the board's table were copied with `sales_import_finds`, ids kept (highest 109); the same sum over
+  every fact column was taken in both databases and is equal (the check is in the docs file). Three answers given in the board's
+  table that morning (finds 96, 100 and 107, all no, Chris by voice in the Co-Work Manager chat) were carried across through
+  `sales_answer_find` with his words as the note. That day: 85 waiting (one with a due date), 14 ran out, 3 no. **Until the scout
+  is switched to write here**, a new find still lands in the board's table: run the same copy again for the new ids (it changes
+  nothing already here), and carry any answer given there the same way. The copy never carries an answer by itself.
 
 **Pitfalls:** don't write `sales_finds` except through the functions; don't let anything unattended answer a find (a new task
 must be refused by name the same way); don't close, hide or re-score a find on a clock; don't make a job from a yes; don't hide
