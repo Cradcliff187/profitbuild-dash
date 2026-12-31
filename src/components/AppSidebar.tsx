@@ -40,6 +40,7 @@ import {
   CalendarRange,
   Sun,
   Handshake,
+  Binoculars,
   Send,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
@@ -98,6 +99,7 @@ export function AppSidebar() {
   const { enabled: crewDispatchEnabled } = useDbFeatureFlag("crew_dispatch_board", { ask: isAdmin || isManager });
   const { enabled: fieldHomeEnabled } = useDbFeatureFlag("field_worker_v2");
   const { enabled: estimatesOutEnabled } = useDbFeatureFlag("estimates_out", { ask: isAdmin || isManager });
+  const { enabled: salesFindsEnabled } = useDbFeatureFlag("sales_finds", { ask: isAdmin || isManager });
 
   const collapsed = state === "collapsed";
   
@@ -178,6 +180,8 @@ export function AppSidebar() {
       label: "SALES",
       abbrev: "S",
       items: [
+        // What the scout found, waiting for a yes, a no or a later (Rule 58). Behind a flag while it is new.
+        { title: "Finds", url: "/finds", icon: Binoculars, show: (isAdmin || isManager) && salesFindsEnabled },
         { title: "Leads", url: "/leads", icon: Handshake, show: isAdmin || isManager },
         // Every estimate that is out, on one page (Rule 56). Behind a flag while it is new.
         { title: "Estimates out", url: "/estimates-out", icon: Send, show: (isAdmin || isManager) && estimatesOutEnabled },
