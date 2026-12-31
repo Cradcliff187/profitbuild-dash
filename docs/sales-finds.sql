@@ -498,6 +498,9 @@ WHERE f.flag_name = 'sales_finds'
 --   To top up: the same two statements for the new ids. A second copy of a find already here refreshes its
 --   facts and leaves its answer alone. sales_add_find was tried here on Dec 31 in a block that rolled itself
 --   back (a new find, then the same find again: one id, facts refreshed); that test used id 110.
+--   Since the evening of Dec 31 the board's table refuses a new answer: its guard raises and names
+--   sales_answer_find here (board migration sales_finds_answers_moved; rcg-daily schema/applied/). Facts
+--   can still be added there, so the socials read is not blocked.
 
 -- ---------------------------------------------------------------------------------------------------
 -- CHECKS (read-only)
