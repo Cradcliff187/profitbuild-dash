@@ -2561,11 +2561,14 @@ had nowhere to go, because leads, next steps and jobs are in this database.
   `sales_answer_find` with his words as the note. That day: 85 waiting (one with a due date), 14 ran out, 3 no. **The scout was
   switched the same day**: the scheduled tasks "RCG Sales - daily scout" and "RCG Sales - Monday pipeline review" name this database
   in their own prompts (both run in the cloud), and the scout's note carries "N waiting, M with a date" for the board. The first
-  scout run that writes here is the next weekday at 5:00 AM Eastern; a find it adds gets id 111 or higher (110 went to a test that
-  rolled back). **Not switched: "RCG Sales - socials read"**, which runs on the office PC and takes a new prompt only from a Claude
-  chat on that PC; its prompt is ready in rcg-skills `skills/rcg-sales/references/socials-read-task-prompt.md`. Until it is saved,
-  that task still adds its finds to the board's table: run the same copy again for those ids (it changes nothing already here).
-  The copy never carries an answer by itself. Since that evening the board's table refuses a new answer (yes, no, later, the
+  scout run here was Jan 1 2027 (finds 111 and 112), and the board's Sales card read "87 waiting, 2 with a date" from its note.
+  **Not switched: "RCG Sales - socials read"**, which runs on the office PC. A task that needs a computer takes a new prompt only
+  on that computer (Claude desktop app, the task, Edit): a change sent from a cloud session is refused. Its prompt is ready in
+  rcg-skills `skills/rcg-sales/references/socials-read-task-prompt.md`. Until it is saved, that task still adds its finds to the
+  board's table, and **the two tables no longer share ids**: its Jan 1 run wrote board ids 110 and 111, copied here the same day
+  as 110 and 113 (111 here is another find), facts equal by sum. To copy later ones, hand `sales_import_finds` the board's rows
+  with `id` set to the next free id here (it refuses an id that names another find); the day's doc then cites the board's id,
+  not this page's. The copy never carries an answer by itself. Since that evening the board's table refuses a new answer (yes, no, later, the
   note) and its error names `sales_answer_find` here, so a chat still following the old instructions cannot leave one where
   nothing reads it (board migration `sales_finds_answers_moved`, record in rcg-daily `schema/applied/`); facts can still be added
   there. The board's page was uploaded to Netlify that day too, so its Sales page carries the link to `/finds`.

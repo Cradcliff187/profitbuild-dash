@@ -501,6 +501,15 @@ WHERE f.flag_name = 'sales_finds'
 --   Since the evening of Dec 31 the board's table refuses a new answer: its guard raises and names
 --   sales_answer_find here (board migration sales_finds_answers_moved; rcg-daily schema/applied/). Facts
 --   can still be added there, so the socials read is not blocked.
+--   Jan 1 2027: the scout's first run here added finds 111 and 112. The socials read, still on its old
+--   prompt, added two finds to the board's table as its ids 110 and 111. The two tables no longer share
+--   ids from that point. Both were copied here the same day with sales_import_finds: the first kept 110
+--   (free here), the second was given 113, the next free id, because 111 here is another find and the
+--   function refuses an id that names one. Checked per row on both sides with
+--     md5(concat_ws('|', dedupe_key, found_on, kind, source, source_url, title, owner, location, scope,
+--       value_text, due_on, prebid_on, docs_how, why, score::numeric(2,1), first_move, created_by,
+--       created_at, updated_at))
+--   and the sums are equal. A later top-up is the same: the board's rows, with id set to the next free id.
 
 -- ---------------------------------------------------------------------------------------------------
 -- CHECKS (read-only)
