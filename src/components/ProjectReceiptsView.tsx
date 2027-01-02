@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { ReceiptPreviewModal } from '@/components/ReceiptPreviewModal';
 import { toast } from "sonner";
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface Receipt {
   id: string;
@@ -172,7 +173,7 @@ export function ProjectReceiptsView({ projectId }: ProjectReceiptsViewProps) {
   };
 
   if (isLoading) {
-    return <div className="text-xs text-muted-foreground p-2">Loading receipts...</div>;
+    return <BrandedLoader size="sm" message="Loading receipts..." />;
   }
 
   return (

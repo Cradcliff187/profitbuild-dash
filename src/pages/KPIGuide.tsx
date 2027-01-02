@@ -40,6 +40,7 @@ import {
   LAST_UPDATED,
   type KPIMeasure,
 } from '@/lib/kpi-definitions';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 const KPI_GUIDE_METADATA = {
   lastUpdated: LAST_UPDATED,
@@ -101,7 +102,7 @@ export default function KPIGuide() {
   }, [isAdmin, isManager, loading, navigate]);
 
   if (loading) {
-    return <div className="flex items-center justify-center h-screen">Loading...</div>;
+    return <BrandedLoader message="Loading..." />;
   }
 
   if (!isAdmin && !isManager) {

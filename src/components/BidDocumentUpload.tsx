@@ -12,6 +12,7 @@ import { createUploadProgressToast } from '@/utils/uploadProgressToast';
 import { formatFileSize } from '@/utils/videoUtils';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from './ui/alert-dialog';
 import type { BidMedia } from '@/types/bid';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface BidDocumentUploadProps {
   /**
@@ -193,8 +194,8 @@ export function BidDocumentUpload({ bidId, hideUploader = false }: BidDocumentUp
 
   if (isLoading) {
     return (
-      <Card className="p-6 text-center">
-        <p className="text-sm text-muted-foreground">Loading documents...</p>
+      <Card className="px-4 py-2">
+        <BrandedLoader size="md" message="Loading documents..." />
       </Card>
     );
   }

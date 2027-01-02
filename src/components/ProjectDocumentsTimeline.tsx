@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { format } from 'date-fns';
 import { useEffect, useState } from 'react';
-import { FileText, Image, Video, Receipt, FileCheck, Loader2, Filter, MoreHorizontal, Printer, Download, Pencil, Trash2, FilePlus2 } from 'lucide-react';
+import { FileText, Image, Video, Receipt, FileCheck, Filter, MoreHorizontal, Printer, Download, Pencil, Trash2, FilePlus2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { canCreateQuoteFromDocument, newQuoteFromDocumentPath } from '@/utils/quoteFromDocument';
 import { Button } from '@/components/ui/button';
@@ -31,6 +31,7 @@ import { deleteProjectDocument } from '@/utils/projectDocumentDelete';
 import { getDocumentDisplayDescription } from '@/utils/documentFileType';
 import { parseDateOnly } from '@/utils/dateUtils';
 import { toast } from 'sonner';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface ProjectDocumentsTimelineProps {
   projectId: string;
@@ -391,9 +392,7 @@ export function ProjectDocumentsTimeline({ projectId, projectNumber }: ProjectDo
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-8">
-        <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-      </div>
+      <BrandedLoader size="md" message="Loading documents..." />
     );
   }
 

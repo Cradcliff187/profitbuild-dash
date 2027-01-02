@@ -29,6 +29,7 @@ import { deleteProjectDocument } from "@/utils/projectDocumentDelete";
 import { format, differenceInDays, parseISO } from "date-fns";
 import type { ProjectDocument, DocumentType } from "@/types/document";
 import { DOCUMENT_TYPE_LABELS } from "@/types/document";
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface ProjectDocumentsTableProps {
   projectId: string;
@@ -151,7 +152,7 @@ export function ProjectDocumentsTable({ projectId, documentType, projectNumber, 
 
 
   if (isLoading) {
-    return <div className="text-xs text-muted-foreground p-2">Loading documents...</div>;
+    return <BrandedLoader size="sm" message="Loading documents..." />;
   }
 
   return (

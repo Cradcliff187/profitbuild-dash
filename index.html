@@ -60,9 +60,23 @@
       file fails (dropping the saved copy of this page first, so the server's copy is used),
       and otherwise shows a plain screen with a Reload button. What it did is noted for
       Settings > App Updates (read by src/utils/appUpdate.ts; the two key names must match).
+
+      The symbol above the words is the app's own loading symbol (BrandedLoader, size "lg"):
+      the same ring, the same cube, at the same place on the screen as the first loader the
+      app draws, so one follows the other without a jump. It is written out here in full
+      (no file, no request). The cube's three shapes are the ones in
+      src/components/ui/rcg-cube-mark.tsx; change both or neither (CLAUDE.md Gotcha #101).
     -->
     <div id="boot" role="status" style="position:fixed;top:0;right:0;bottom:0;left:0;z-index:-1;display:flex;align-items:center;justify-content:center;padding:24px;color:#2b2b2b;font:16px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;text-align:center;opacity:0;transition:opacity .25s">
-      <div style="width:100%;max-width:340px">
+      <div style="width:100%;max-width:340px;padding-top:38px">
+        <style>@-webkit-keyframes boot-spin{to{-webkit-transform:rotate(360deg)}}@keyframes boot-spin{to{transform:rotate(360deg)}}</style>
+        <div id="boot-mark" aria-hidden="true" style="position:relative;width:80px;height:80px;margin:0 auto 16px">
+          <div id="boot-ring" style="position:absolute;top:0;right:0;bottom:0;left:0;box-sizing:border-box;border:4px solid rgba(171,85,23,.2);border-top-color:rgb(171,85,23);border-radius:50%;-webkit-animation:boot-spin .8s linear infinite;animation:boot-spin .8s linear infinite"></div>
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="47.5 45.32 2594.5 3023.5" width="37.76" height="44" focusable="false" style="position:absolute;top:18px;left:21.12px;display:block">
+            <g fill="#1B2B43" fill-rule="evenodd"><path d="M1339.37,45.32 L141.51,736.91 L368.53,867.98 L649.38,705.83 L1141.50,989.96 L1141.50,1344.11 L1340.00,1458.71 L1340.00,1120.80 L1630.65,1288.61 L2561.73,751.05 Z M843.79,572.86 L1341.52,285.50 L2130.71,741.14 L1632.98,1028.50 Z"/><path d="M2642.00,874.65 L1439.00,1569.20 L1439.00,3062.28 L2641.50,2368.01 L2641.50,1500.71 L1823.00,1973.27 L1823.00,2222.46 L2436.50,1868.25 L2436.50,2199.47 L1647.50,2655.00 L1647.50,1696.13 L2428.50,1245.21 L2428.50,1430.32 L2642.00,1307.05 Z"/></g>
+            <path fill="#EF8207" d="M47.50,862.53 L47.50,2368.20 L1261.00,3068.82 L1261.00,2422.12 L1049.00,2299.72 L1049.00,2657.00 L256.00,2199.16 L256.00,1239.52 L1047.00,1696.21 L1047.00,2093.38 L1259.50,2216.07 L1259.50,1562.28 Z"/>
+          </svg>
+        </div>
         <p id="boot-title" style="margin:0 0 6px;font-size:20px;font-weight:700">RCG Work</p>
         <p id="boot-text" style="margin:0;color:#6b7280">Opening&hellip;</p>
       </div>
@@ -166,6 +180,10 @@
           }[kind];
           boot.setAttribute('role', 'alert');
           boot.setAttribute('data-boot-screen', kind);
+          // The turning ring means "working on it": it stays for "Still opening" and goes
+          // for the screens where nothing is happening until Reload is tapped.
+          var ring = document.getElementById('boot-ring');
+          if (ring) ring.style.display = kind === 'slow' ? '' : 'none';
           document.getElementById('boot-title').textContent = words[0];
           var text = document.getElementById('boot-text');
           text.textContent = words[1];

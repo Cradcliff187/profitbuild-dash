@@ -6,6 +6,7 @@ import { MobilePageWrapper } from '@/components/ui/mobile-page-wrapper';
 import { PageHeader } from '@/components/ui/page-header';
 import { useUnreadMentions } from '@/hooks/useUnreadMentions';
 import { format } from 'date-fns';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 export default function Mentions() {
   const navigate = useNavigate();
@@ -60,8 +61,8 @@ export default function Mentions() {
 
       <div className="space-y-2 mt-4">
         {isLoading ? (
-          <Card className="p-8 text-center">
-            <p className="text-sm text-muted-foreground">Loading...</p>
+          <Card className="px-4 py-2">
+            <BrandedLoader size="md" message="Loading..." />
           </Card>
         ) : notifications.length === 0 ? (
           // Empty state — generous breathing room, larger glyph, two-line

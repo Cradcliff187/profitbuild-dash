@@ -75,6 +75,12 @@ const look = (page) =>
         title: document.getElementById('boot-title')?.textContent || '',
         text: document.getElementById('boot-text')?.textContent || '',
         more: document.getElementById('boot-more')?.textContent || '',
+        // The loading symbol on the start screen: the cube, and the ring that turns.
+        mark: !!boot?.querySelector('#boot-mark svg path'),
+        ring: (() => {
+          const ring = document.getElementById('boot-ring');
+          return !!ring && getComputedStyle(ring).display !== 'none' && getComputedStyle(ring).animationName !== 'none';
+        })(),
         buttonHeight: rect ? Math.round(rect.height) : 0,
         buttonWidth: rect ? Math.round(rect.width) : 0,
         note,
@@ -155,6 +161,7 @@ async function partOne() {
     check('... then shows a screen, on top, that says so', !!settled && settled.screen === 'file' && settled.onTop && settled.visible && /did not open/i.test(settled.title), settled ? `"${settled.title}" / "${settled.text}"` : 'nothing');
     check('... with a Reload button a thumb can hit', !!settled && settled.buttonHeight >= 44 && settled.buttonWidth >= 200, settled ? `${settled.buttonWidth}x${settled.buttonHeight}` : '');
     check('... and says what to do if it keeps happening', !!settled && /close RCG Work completely/i.test(settled.more));
+    check('... with the cube above the words and no turning ring (nothing is loading)', !!settled && settled.mark && !settled.ring, settled ? `cube ${settled.mark}, ring ${settled.ring}` : '');
     check('... never a second reload by itself', counter.state.loads === 2 && !!screen, `${counter.state.loads} loads after 4 more seconds`);
     check('... and it is written down', !!settled?.note && settled.note.kind === 'file' && settled.note.action === 'shown' && /main\.tsx/.test(settled.note.detail), JSON.stringify(settled?.note));
 
@@ -259,9 +266,11 @@ async function partOne() {
     await shot(page, 'guard-opening');
     check('slow start: nothing shows in the first moment', !!atFirst && !atFirst.visible && !atFirst.screen && atFirst.drawn === 0, `visible ${atFirst?.visible}`);
     check('... then "Opening", with no button yet', !!waiting && waiting.visible && !waiting.onTop && /opening/i.test(waiting.text) && !waiting.screen, waiting ? `"${waiting.title}" / "${waiting.text}"` : '');
+    check('... under the loading symbol: the cube in its turning ring', !!waiting && waiting.mark && waiting.ring, waiting ? `cube ${waiting.mark}, ring ${waiting.ring}` : '');
     const slow = await waitFor(() => look(page), (v) => v && v.screen === 'slow', 14000);
     await shot(page, 'guard-still-opening');
     check('... after 12 seconds: "Still opening" with a Reload button', !!slow && /still opening/i.test(slow.title) && slow.buttonHeight >= 44 && slow.drawn === 0, slow ? `"${slow.title}" / "${slow.text}"` : 'nothing');
+    check('... and the ring still turns (the app may yet arrive)', !!slow && slow.mark && slow.ring, slow ? `cube ${slow.mark}, ring ${slow.ring}` : '');
     const app = await opening;
     const up = await waitFor(() => look(page), (v) => v && v.drawn > 0 && !v.guard, 25000);
     check('... and when the app arrives the screen goes away by itself, with no reload', !!up && up.drawn > 0 && !up.guard && counter.state.loads === 1, `${counter.state.loads} load`);
@@ -288,6 +297,7 @@ async function partOne() {
     await shot(page, 'guard-error');
     check('stops with an error while starting: the screen, not a blank page', !!screen && screen.screen === 'error' && /did not open/i.test(screen.title) && screen.buttonHeight >= 44, screen ? `"${screen.title}"` : 'nothing');
     check('... with the error on it, and no reload by itself', !!screen && /stopped while starting/.test(screen.more) && counter.state.loads === 1, `${counter.state.loads} load`);
+    check('... the cube stays, the ring does not turn', !!screen && screen.mark && !screen.ring, screen ? `cube ${screen.mark}, ring ${screen.ring}` : '');
     await app.close();
   }
 }

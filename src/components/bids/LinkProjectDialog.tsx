@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/dialog';
 import { isProjectVisibleByCategory } from '@/utils/sandboxPreferences';
 import { cn } from '@/lib/utils';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface LinkableProject {
   id: string;
@@ -134,7 +135,7 @@ export function LinkProjectDialog({
 
         <div className="-mx-1 flex-1 overflow-y-auto px-1" role="listbox" aria-multiselectable>
           {isLoading ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">Loading jobs…</p>
+            <BrandedLoader size="sm" message="Loading jobs…" />
           ) : visible.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">
               No jobs match. Numbers are created when the job folder is made — if the job

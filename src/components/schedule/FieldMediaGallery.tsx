@@ -7,6 +7,7 @@ import { PhotoLightbox } from '@/components/PhotoLightbox';
 import { VideoLightbox } from '@/components/VideoLightbox';
 import type { ProjectMedia } from '@/types/project';
 import { format } from 'date-fns';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface FieldMediaGalleryProps {
   projectId: string;
@@ -95,8 +96,8 @@ export function FieldMediaGallery({ projectId }: FieldMediaGalleryProps) {
 
   if (isLoading) {
     return (
-      <Card className="p-8 text-center">
-        <p className="text-sm text-muted-foreground">Loading media...</p>
+      <Card className="px-4 py-2">
+        <BrandedLoader size="md" message="Loading media..." />
       </Card>
     );
   }

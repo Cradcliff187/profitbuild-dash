@@ -14,6 +14,7 @@ import { MessageSquare, History, Clock, Settings } from 'lucide-react';
 import { PageHeader } from '@/components/ui/page-header';
 import { MobilePageWrapper } from '@/components/ui/mobile-page-wrapper';
 import { useState } from 'react';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 export default function SMSAdmin() {
   const { isAdmin, isManager, loading: rolesLoading, roles } = useRoles();
@@ -69,7 +70,7 @@ export default function SMSAdmin() {
   if (rolesLoading) {
     return (
       <MobilePageWrapper>
-        <div className="text-center">Loading roles...</div>
+        <BrandedLoader message="Loading..." />
       </MobilePageWrapper>
     );
   }

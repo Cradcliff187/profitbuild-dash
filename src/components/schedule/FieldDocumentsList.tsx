@@ -33,6 +33,7 @@ import { DOCUMENT_TYPE_LABELS, type DocumentType, type ProjectDocument } from '@
 import { DOCUMENT_TYPE_LUCIDE_ICONS, DOCUMENT_TYPE_ICON_COLORS, getDocumentDisplayDescription } from '@/utils/documentFileType';
 import { format, differenceInDays } from 'date-fns';
 import { toast } from 'sonner';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface FieldDocumentsListProps {
   projectId: string;
@@ -278,8 +279,8 @@ export function FieldDocumentsList({ projectId }: FieldDocumentsListProps) {
 
   if (isLoading) {
     return (
-      <Card className="p-8 text-center">
-        <p className="text-sm text-muted-foreground">Loading documents...</p>
+      <Card className="px-4 py-2">
+        <BrandedLoader size="md" message="Loading documents..." />
       </Card>
     );
   }

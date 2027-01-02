@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Settings, Save, AlertCircle } from "lucide-react";
 import type { QuickBooksAccountMapping } from "@/types/quickbooks";
 import { ExpenseCategory } from "@/types/expense";
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 export const AccountMappingsManager = () => {
   const [mappings, setMappings] = useState<QuickBooksAccountMapping[]>([]);
@@ -101,7 +102,7 @@ export const AccountMappingsManager = () => {
   };
 
   if (isLoading) {
-    return <div>Loading account mappings...</div>;
+    return <BrandedLoader size="sm" message="Loading account mappings..." />;
   }
 
   return (

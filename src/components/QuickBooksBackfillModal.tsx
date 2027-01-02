@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { toast } from "sonner";
 import { supabase } from '@/integrations/supabase/client';
 import { formatCurrency } from '@/lib/utils';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface MatchedExpense {
   dbId: string;
@@ -315,7 +316,7 @@ export const QuickBooksBackfillModal: React.FC<QuickBooksBackfillModalProps> = (
 
   const renderProcessingStep = () => (
     <div className="flex flex-col items-center justify-center py-12 space-y-4">
-      <Loader2 className="h-12 w-12 animate-spin text-blue-500" />
+      <BrandedLoader size="md" message="" className="py-0" />
       <div className="text-center">
         <h3 className="text-lg font-medium mb-2">Updating Records...</h3>
         <p className="text-sm text-gray-600">

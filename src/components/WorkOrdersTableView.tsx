@@ -40,6 +40,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface WorkOrderWithDetails extends Project {
   has_estimate: boolean;
@@ -277,9 +278,7 @@ export const WorkOrdersTableView = ({
     return (
       <Card className="overflow-hidden">
         <CardContent className="p-0">
-          <div className="flex items-center justify-center py-12">
-            <div className="text-xs text-muted-foreground">Loading work orders...</div>
-          </div>
+          <BrandedLoader size="md" message="Loading work orders..." />
         </CardContent>
       </Card>
     );

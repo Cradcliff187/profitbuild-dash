@@ -15,6 +15,7 @@ import { isIOSPWA } from '@/utils/platform';
 import { getProjectCategoryOrFilter } from '@/utils/sandboxPreferences';
 import { createReceiptSignedUrl } from '@/utils/receiptUrls';
 import { useAuth } from '@/contexts/AuthContext';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface Project {
   id: string;
@@ -329,7 +330,7 @@ export const EditReceiptModal = ({ open, onClose, onSuccess, receipt }: EditRece
         onOpenChange={(newOpen) => { if (!newOpen) handleClose(); }}
         title="Edit Receipt"
       >
-        <div className="py-4 text-center text-muted-foreground">Loading receipt...</div>
+        <BrandedLoader size="md" message="Loading receipt..." />
       </TimeEntryDialog>
     );
   }

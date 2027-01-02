@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Loader2, FileText, Download, Wand2 } from 'lucide-react';
+import { FileText, Download, Wand2 } from 'lucide-react';
 import { Project } from '@/types/project';
 import { ExpenseCategory } from '@/types/expense';
 import { useProjectEFC } from '@/hooks/useProjectEFC';
@@ -14,6 +14,7 @@ import { CostLineTable } from './CostLineTable';
 import { ProjectLineAllocationSheet } from './ProjectLineAllocationSheet';
 import { RecategorizeOtherBucketSheet } from '../RecategorizeOtherBucketSheet';
 import { exportCostAnalysisCsv } from './costAnalysisExport';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 /**
  * Cost Tracking — Overview. A KPI strip over a flat, scannable table of every
@@ -46,9 +47,8 @@ export function CostOverview({ projectId, project }: { projectId: string; projec
   if (efc.isLoading) {
     return (
       <Card>
-        <CardContent className="flex items-center justify-center py-16">
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-          <span className="ml-2 text-sm text-muted-foreground">Loading cost tracking…</span>
+        <CardContent className="py-8">
+          <BrandedLoader size="md" message="Loading cost tracking…" />
         </CardContent>
       </Card>
     );

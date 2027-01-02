@@ -276,7 +276,9 @@ export default function AppLayout() {
     // Field-only users also wait for field_worker_v2 to resolve so the
     // allowlist/bounce decision above is deterministic and no blocked
     // page paints in the interim. Admins/managers are never held here.
-    return <BrandedLoader message="Loading..." />;
+    // Centred on the screen: the same place as the symbol on the start
+    // screen in index.html, which this follows (Gotcha #101).
+    return <BrandedLoader message="Loading..." className="min-h-[100dvh]" />;
   }
 
   if (!user) {
