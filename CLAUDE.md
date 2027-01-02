@@ -200,7 +200,7 @@ Always read full file contents (no truncation) before deploying via MCP. See `.c
 
 ## Database Migrations
 
-**416 sequential migrations** in `supabase/migrations/` (as of Dec 28, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
+**417 sequential migrations** in `supabase/migrations/` (as of Dec 31, 2026). File naming: `{UTC_timestamp}_{name}.sql`.
 
 ### Critical Migration Rules
 
@@ -270,6 +270,7 @@ Compare to: `ls supabase/migrations/*.sql | wc -l`
 | `receipt_scan` | ✅ **ON globally** (Oct 27 2026, decided by Chris) | AI pre-fill of amount / vendor / date on Add Receipt (Rule 41). Pre-fill only, never gates Save. |
 | `time_entry_note_required` | ✅ **ON globally** (turned on by Chris, Dec 16 2026) | A note is required on a time entry for any work order and for job 225-065 (Rule 50). Never for sick, vacation or holiday time. Asked in a pop-up when left blank. |
 | `estimates_out` | ❌ **OFF globally**; ON for Chris's two accounts (Dec 28 2026) | The Estimates out page (`/estimates-out`, Sales), the "Estimate sent" card on a job (Rule 56) and the job's "Next step" card with Log touch (Rule 57). Admin and manager only either way. |
+| `sales_finds` | ❌ **OFF globally**; ON for Chris's two accounts (Dec 31 2026) | The Finds page (`/finds`, Sales): what the sales scout found, with yes / no / later (Rule 58). Admin and manager only either way. |
 
 *(Two more DB rows exist: `quickbooks_integration` has zero code consumers — dormant; `google_drive_import` gates the Drive import.)*
 
@@ -2497,6 +2498,86 @@ don't show a job's own step and its lead's step side by side (one rule, one answ
 known to have worked (Gotcha #89); the dialogs with a text box stay pinned near the top on a phone (Rule 50's lesson).
 Checks: `scripts/mobile-harness/job-next-step.mjs`, `estimates-out.mjs`; unit tests `estimatesOut.test.ts`.
 
+### 58. Finds live in RCG Work: a find stays listed until a person answers it; a yes makes a lead (Dec 29 2026, behind `sales_finds`)
+
+Chris, Dec 29 2026, looking at the board's Sales page: "I thought we did a daily run for sales leads. I'm not seeing any. Where are
+those stored at and how do I know about them?" and "We need to show these longer and then I can manage them either in daily dash or
+rcgwork ... I want to see all leads at first." Hand-off from the RCG Sales chat the same day; built on his "You should be executing
+the handoff". Readable SQL, checks and undo: [docs/sales-finds.sql](docs/sales-finds.sql) (migration `sales_finds`).
+
+**What was wrong (checked Dec 29 2026).** The scout ran every weekday and wrote every find into `sales_finds` in the BOARD's
+database (RCG Daily, `vsxqixckopkzartjzqgd`): 100 rows since Nov 3. No code read that table. A find was on the board for one
+morning, from the day's note, and only when it scored 3 or more (58 of the 100 never were). The only way to answer was to type yes /
+no / later with the id in a chat: in eight weeks, no answer on any of the 100, and 14 dated bids passed their date unanswered. A yes
+had nowhere to go, because leads, next steps and jobs are in this database.
+
+- **Where finds live**: `sales_finds`, here, beside the leads. Admin and manager can read it; it has no write policy and is written
+  only through the functions below. The first seventeen columns are the board's table as it was, so the scout's call is unchanged.
+  The ids were kept in the copy (the daily notes cite a find by its id). The board's own table is kept, not dropped; nothing
+  should write to it once the scout is switched.
+- **One write path** (same shape and caller gate as Rule 46; `anon` revoked on all of it):
+
+  | Function | Does |
+  |---|---|
+  | `sales_add_find(...16 values...)` | the scout's door, unchanged from the board's. A find seen again has its facts refreshed and its answer left alone; it updates before it inserts, so a find seen again does not use up an id |
+  | `sales_list_finds(p_all)` | the read, as jsonb: every find with its `state`, days left, the client it looks like, and the lead a yes made with that lead's stage, close reason and jobs. A no or a ran-out find older than 90 days is left out unless `p_all` |
+  | `sales_answer_find(find_id, answer, reason, note, later_until, lead, written_by)` | a PERSON's answer: `yes` · `no` · `later` · `clear`. The app, or the Sales chat recording what Chris said. The scout, the socials read, the mail check and the Monday review are refused by name |
+  | `sales_answer_finds(find_ids[], ...)` | one `no`, `later` or `clear` for several finds, all or none. Never a yes |
+  | `sales_import_finds(rows, written_by)` | the copy from the board's database, ids kept, facts only. Service key only; refuses a signed-in user |
+
+- **Where a find stands is defined once, in `sales_list_finds`**: `yes` · `no` · `later` (a person said later and the date has not
+  come) · `ran_out` (no answer, or a later that came back, and its due date has passed) · `waiting` (everything else). **Nothing is
+  written on a clock** (Rule 44): "ran out" is read, not stored, so a find answered the next day reads as answered. A find with no
+  date never runs out by itself; that was left that way on purpose. The app works none of it out again:
+  [`salesFinds.ts`](src/utils/salesFinds.ts) only counts, filters, orders and words what the function returned.
+- **A yes makes a LEAD, never a job**, in the same step: the lead (source by kind: bid → `bid_board`, social → `social`, signal →
+  `outreach`; source detail "Find #N · source"), its next step with the date the person gave, the scout's first move saved on the
+  lead as a held `draft` touch, and the find's `lead_id`. Only `next_step_due` is required (and `owner_user_id` when no user is
+  signed in). A bid still needs a client before it can take a number, so the hand-off stays Create job on the lead (Rule 46).
+  Before this, the lead was made only once the first move had been sent, which left a yes with no owner and no date.
+- **A no takes one of nine reasons** (`not_our_work`, `too_small`, `too_big`, `too_far`, `too_late`, `cant_bid`, `not_this_owner`,
+  `already_on_it`, `other`; "other" needs a few words). The reason is what the scoring rules learn from. `already_on_it` is not a
+  judgement of the find and must not count against its owner, source or kind of work. **A later needs the date it comes back.**
+- **"Looks like a client"** is a likeness worked out on read (a client's whole name inside the find's owner or title) and stored
+  nowhere. The yes form offers it ticked; the person can untick it.
+- **The outcome of a yes is the lead's own record** (stage, close reason, linked jobs), reported by `sales_list_finds`. The board
+  table's free-text `outcome` column, which nothing ever filled, was not carried over.
+- **The page**, `/finds` ([Finds.tsx](src/pages/Finds.tsx), Sales group, admin and manager): tiles are counts, never dollars
+  (Waiting · Has a due date · Scored 3 and up · Scored under 3 · Answered or ran out) and a tap narrows the list; it **rests on
+  every find that is waiting, whatever its score**, dated finds first by date, then score. A row opens the find in full
+  ([FindDetailSheet](src/components/finds/FindDetailSheet.tsx)) with Yes, Later and No at the bottom; each opens its short form
+  **inside the same sheet** ([FindAnswerForms](src/components/finds/FindAnswerForms.tsx)), so there is one layer on the screen.
+  After an answer the next find opens. Several finds can be ticked for one No or one Later. The open find is in the address
+  (`/finds?find=96`, set with replace so the list does not jump: Gotcha #80), so the board and the chat can link to one. A stated
+  value (`value_text`, the source's words, not RCG's price) shows only inside the find. One request, no live listener.
+- **A lead made from a find links back** ("See the find" on the lead's facts card), read off the source detail the yes wrote
+  (`findIdFromLeadSource`); no request.
+- **The board** (`rcg-daily`) keeps a count and a link only. It may not read this database (its own rule), so the count reaches it
+  through the day's Sales note, which the scout writes.
+- **Status, Dec 31 2026**: applied to production as `20261231204927_sales_finds` (rehearsed first in a transaction that rolled
+  back). The 102 finds then in the board's table were copied with `sales_import_finds`, ids kept (highest 109); the same sum over
+  every fact column was taken in both databases and is equal (the check is in the docs file). Three answers given in the board's
+  table that morning (finds 96, 100 and 107, all no, Chris by voice in the Co-Work Manager chat) were carried across through
+  `sales_answer_find` with his words as the note. That day: 85 waiting (one with a due date), 14 ran out, 3 no. **The scout was
+  switched the same day**: the scheduled tasks "RCG Sales - daily scout" and "RCG Sales - Monday pipeline review" name this database
+  in their own prompts (both run in the cloud), and the scout's note carries "N waiting, M with a date" for the board. The first
+  scout run that writes here is the next weekday at 5:00 AM Eastern; a find it adds gets id 111 or higher (110 went to a test that
+  rolled back). **Not switched: "RCG Sales - socials read"**, which runs on the office PC and takes a new prompt only from a Claude
+  chat on that PC; its prompt is ready in rcg-skills `skills/rcg-sales/references/socials-read-task-prompt.md`. Until it is saved,
+  that task still adds its finds to the board's table: run the same copy again for those ids (it changes nothing already here).
+  The copy never carries an answer by itself. Since that evening the board's table refuses a new answer (yes, no, later, the
+  note) and its error names `sales_answer_find` here, so a chat still following the old instructions cannot leave one where
+  nothing reads it (board migration `sales_finds_answers_moved`, record in rcg-daily `schema/applied/`); facts can still be added
+  there. The board's page was uploaded to Netlify that day too, so its Sales page carries the link to `/finds`.
+
+**Pitfalls:** don't write `sales_finds` except through the functions; don't let anything unattended answer a find (a new task
+must be refused by name the same way); don't close, hide or re-score a find on a clock; don't make a job from a yes; don't hide
+finds under 3 by default, and don't show dollars on the tiles or anywhere on the list; don't work out "waiting" or "ran out" in
+the app; don't put the answer forms in a dialog over the sheet (a sheet is z-60, a dialog z-50: Gotcha #73); a new no reason is
+added to the table CHECK, to both lists in `sales_answer_find` and `sales_list_finds`, and to `NO_REASON_LABELS`; the scout keeps
+one fixed name per source and one writer name (the board's rows carry four spellings of each). Checks:
+`scripts/mobile-harness/finds.mjs` (99 checks, desktop and phone); unit tests `salesFinds.test.ts`. Not checked on a real phone.
+
 ---
 
 ## TypeScript Configuration
@@ -2581,6 +2662,7 @@ Set in Supabase Dashboard → Settings → Edge Functions → Secrets:
 | `docs/estimate-sends-one-record.sql` | Sends belong to the job (Rule 55): the table change, the one-time backfill, checks, undo |
 | `docs/estimates-out.sql` | Estimates out (Rule 56): the read function, setting a send aside, the flag, checks, undo |
 | `docs/job-next-step.sql` | A next step and an owner for a job with no lead (Rule 57): the table, the two functions, checks, undo |
+| `docs/sales-finds.sql` | Finds in RCG Work (Rule 58): the table, the five functions, the flag, checks, undo |
 | `scripts/estimate-sync/proofCases.ts` | The one list of examples for "this e-mail is the estimate", checked against the planner and the database |
 | `supabase/FEATURE_FLAGS_STATUS.md` | Current feature flag states |
 | `DEV_CLEAN_RELOAD.md` | Clearing stale dev cache (service worker) |

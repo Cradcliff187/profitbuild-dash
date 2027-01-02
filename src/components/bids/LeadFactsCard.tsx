@@ -1,4 +1,5 @@
 import { format } from 'date-fns';
+import { Link } from 'react-router-dom';
 import { Building2, Inbox, Mail, MessageSquare, Navigation, Pencil, Phone, Ruler, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -6,6 +7,7 @@ import { ProjectAddressLocator } from '@/components/projects/ProjectAddressLocat
 import { LeadStageControl } from '@/components/bids/LeadStageControl';
 import { formatLeadSizeBand, formatLeadSource } from '@/utils/leadLabels';
 import { mapsHref, smsHref, telHref } from '@/utils/leadLinks';
+import { findIdFromLeadSource } from '@/utils/salesFinds';
 import type { BranchBid } from '@/types/bid';
 import { cn } from '@/lib/utils';
 
@@ -38,6 +40,8 @@ export function LeadFactsCard({ bid, hasLinkedJobs, canEdit, onEdit, compact = f
   const typeLabel = bid.project_type ? PROJECT_TYPE_LABELS[bid.project_type] ?? bid.project_type : null;
   const sizeLabel = formatLeadSizeBand(bid.size_band);
 
+  const findId = findIdFromLeadSource(bid.source_detail);
+
   return (
     <Card className={cn(compact && 'border-primary/40', className)}>
       <CardContent className={cn('space-y-4', compact ? 'p-4' : 'p-4 sm:p-5')}>
@@ -57,6 +61,12 @@ export function LeadFactsCard({ bid, hasLinkedJobs, canEdit, onEdit, compact = f
               {bid.source_detail ? ` · ${bid.source_detail}` : ''}
             </span>
           </span>
+          {/* A lead that came from a find links back to it (Rule 58). */}
+          {findId !== null && (
+            <Link to={`/finds?find=${findId}`} className="text-xs font-medium text-primary underline-offset-2 hover:underline">
+              See the find
+            </Link>
+          )}
           {bid.stage === 'closed' && bid.closed_at && (
             <span className="text-xs text-muted-foreground">Closed {format(new Date(bid.closed_at), 'MMM d, yyyy')}</span>
           )}

@@ -128,3 +128,15 @@ WHERE flag_name = 'quickbooks_auto_sync';
 | `aiaBilling` | `VITE_FEATURE_AIA_BILLING` | On (unless explicitly set to `false`) | ✅ Enabled |
 
 **Note:** Only two environment-based feature flags exist in `featureFlags.ts`. The schedule warnings and dependencies features are built into the schedule module directly — they are not feature-flagged.
+
+## Finds (Dec 2026)
+
+**Flag Name**: `sales_finds`
+**Status**: ❌ **OFF globally**; ON for Chris's two accounts (per-user overrides). The `sales_finds` migration was applied on December 31, 2026.
+**Last Updated**: December 31, 2026
+
+| Flag | Controls |
+|---|---|
+| `sales_finds` | The **Finds** page (`/finds`, Sales group): what the sales scout found, kept until a person answers it with yes / no / later. A yes makes a lead. Admin and manager only either way. Flag off = no page, no menu entry, and nothing is asked of the database. |
+
+Resolution via `useDbFeatureFlag('sales_finds')`; admin UI at `/settings/feature-flags`. Summary in CLAUDE.md Rule 58; SQL in [docs/sales-finds.sql](../docs/sales-finds.sql).
