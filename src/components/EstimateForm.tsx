@@ -45,6 +45,7 @@ import {
 import { EstimateTotalsRow } from "@/components/estimates/EstimateTotalsRow";
 import { EstimateSummaryCard } from "@/components/estimates/EstimateSummaryCard";
 import { ImportEstimateModal } from "@/components/estimates/ImportEstimateModal";
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 
 
@@ -1053,7 +1054,7 @@ useEffect(() => {
         <MobilePageWrapper>
           <Card>
             <CardContent className="py-6">
-              <div className="text-center">Loading projects...</div>
+              <BrandedLoader size="md" message="Loading projects..." />
             </CardContent>
           </Card>
         </MobilePageWrapper>
@@ -1063,7 +1064,7 @@ useEffect(() => {
       <div className="form-dense space-y-2">
         <Card>
           <CardContent className="py-6">
-            <div className="text-center">Loading projects...</div>
+            <BrandedLoader size="md" message="Loading projects..." />
           </CardContent>
         </Card>
       </div>

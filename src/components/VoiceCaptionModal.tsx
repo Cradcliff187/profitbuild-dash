@@ -10,6 +10,7 @@ import { AudioVisualizer } from '@/components/ui/audio-visualizer';
 import { checkAudioRecordingSupport } from '@/utils/browserCompatibility';
 import { isIOSPWA } from '@/utils/platform';
 import { toast } from 'sonner';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface VoiceCaptionModalProps {
   open: boolean;
@@ -401,7 +402,7 @@ export function VoiceCaptionModal({ open, onClose, onCaptionReady, imageUrl }: V
                 </>
               ) : (
                 <>
-                  <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                  <BrandedLoader size="sm" message="" className="py-0" />
                   <p className="text-sm text-muted-foreground">
                     {processingStage === 'processing' ? 'Processing audio...' : 
                      processingStage === 'transcribing' ? 'Transcribing... Please wait' :

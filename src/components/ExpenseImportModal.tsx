@@ -29,6 +29,7 @@ import { ExpenseCategory, TransactionType, EXPENSE_CATEGORY_DISPLAY, TRANSACTION
 import { formatCurrency, cn } from '@/lib/utils';
 import { TransactionSelectionControls } from '@/components/import/TransactionSelectionControls';
 import { TransactionSelectionTable, type CategorizedTransaction, type TransactionStatus } from '@/components/import/TransactionSelectionTable';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 const AccountMappingsManagerLazy = lazy(() =>
   import('@/components/AccountMappingsManager').then(mod => ({ default: mod.AccountMappingsManager }))
@@ -1589,10 +1590,7 @@ export const ExpenseImportModal: React.FC<ExpenseImportModalProps> = ({
             )}
             
             {isUploading && (
-              <div className="text-center py-4">
-                <div className="animate-spin h-6 w-6 border-2 border-blue-500 border-t-transparent rounded-full mx-auto mb-2"></div>
-                <p className="text-sm text-gray-600">Analyzing transactions...</p>
-              </div>
+              <BrandedLoader size="sm" message="Analyzing transactions..." />
             )}
 
             {errors.length > 0 && (
@@ -2457,7 +2455,7 @@ export const ExpenseImportModal: React.FC<ExpenseImportModalProps> = ({
             </SheetDescription>
           </SheetHeader>
           <div className="mt-4">
-            <Suspense fallback={<div className="text-sm text-gray-500">Loading...</div>}>
+            <Suspense fallback={<BrandedLoader size="sm" message="Loading account mappings..." />}>
               <AccountMappingsManagerLazy />
             </Suspense>
           </div>

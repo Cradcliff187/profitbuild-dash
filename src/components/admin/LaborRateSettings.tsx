@@ -5,6 +5,7 @@ import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { useInternalLaborRates, useUpdateInternalLaborRates } from '@/hooks/useCompanySettings';
 import { toast } from 'sonner';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 export function LaborRateSettings() {
   const { data: laborRates, isLoading } = useInternalLaborRates();
@@ -46,7 +47,7 @@ export function LaborRateSettings() {
           <CardTitle>Internal Labor Rates</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="text-center py-4">Loading...</div>
+          <BrandedLoader size="sm" message="Loading..." />
         </CardContent>
       </Card>
     );

@@ -11,6 +11,7 @@ import { NoteComposer } from '@/components/notes/NoteComposer';
 import { NoteLightbox } from '@/components/notes/NoteLightbox';
 import { ProjectNote } from '@/types/projectNote';
 import { useConfirmDialog } from '@/components/ui/confirm-dialog';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface ProjectNotesTimelineProps {
   projectId: string;
@@ -108,7 +109,7 @@ export function ProjectNotesTimeline({ projectId, inSheet = false, hideComposer 
   };
 
   if (isLoading) {
-    return <div className="text-sm text-muted-foreground">Loading notes...</div>;
+    return <BrandedLoader size="sm" message="Loading notes..." />;
   }
 
   const renderNotesList = (variant: 'default' | 'compact', maxHeight?: string) => (

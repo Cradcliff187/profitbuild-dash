@@ -38,6 +38,7 @@ import {
   describeLastContact,
   getLeadAttention,
 } from "@/utils/leadAttention";
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 /** Every job linked to a lead, falling back to the legacy single project_id mirror. */
 const linkedJobs = (bid: BranchBid) => {
@@ -178,9 +179,7 @@ export const BidsTableView = ({
     return (
       <Card className="overflow-hidden">
         <CardContent className="p-0">
-          <div className="flex items-center justify-center py-12">
-            <div className="text-xs text-muted-foreground">Loading leads...</div>
-          </div>
+          <BrandedLoader size="md" message="Loading leads..." />
         </CardContent>
       </Card>
     );

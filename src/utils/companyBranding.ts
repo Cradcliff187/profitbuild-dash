@@ -22,9 +22,9 @@ export interface CompanyBranding {
 
 // --- Cache -----------------------------------------------------------------
 // Branding is one row that almost never changes, but it is asked for by the
-// app shell, the sidebar, the sign-in page and EVERY loading screen
-// (BrandedLoader mounts in ~50 places). Uncached, one page load made 8–9
-// identical requests and each new loader made another.
+// app shell, the sidebar and the sign-in page. Uncached, one page load made
+// 8–9 identical requests. (The loading symbol used to ask too, once per
+// loader; it draws the cube itself now and asks for nothing.)
 //
 // - A successful result is kept for BRANDING_MAX_AGE_MS.
 // - Callers that ask while a request is in flight share that request.

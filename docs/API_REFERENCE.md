@@ -25252,27 +25252,6 @@ import type { LinkReceiptParams } from '@/utils/receiptLinking';
 type Example = LinkReceiptParams;
 ```
 
-### LoadingSpinnerProps
-
-**Import:** `@/components/ui/loading-spinner`
-
-- Defined in: `components/ui/loading-spinner.tsx`
-- Export type: named
-
-```ts
-interface LoadingSpinnerProps
-```
-
-_No inline documentation provided._
-
-**Example**
-
-```ts
-import type { LoadingSpinnerProps } from '@/components/ui/loading-spinner';
-
-type Example = LoadingSpinnerProps;
-```
-
 ### LunchSectionProps
 
 **Import:** `@/components/time-entry-form/fields/LunchSection`

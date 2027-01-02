@@ -21,6 +21,7 @@ import type { Database } from '@/integrations/supabase/types';
 import { usePagination } from '@/hooks/usePagination';
 import { CompletePagination } from '@/components/ui/complete-pagination';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 type ChangeOrder = Database['public']['Tables']['change_orders']['Row'];
 
@@ -333,7 +334,7 @@ export const ChangeOrdersList: React.FC<ChangeOrdersListProps> = ({
     return (
       <Card>
         <CardContent className="p-3">
-          <div className="text-center text-sm">Loading change orders...</div>
+          <BrandedLoader size="md" message="Loading change orders..." />
         </CardContent>
       </Card>
     );

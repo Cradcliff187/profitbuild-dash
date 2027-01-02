@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { ArrowLeft, Trash2, ChevronDown, ChevronRight, AlertCircle } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 import { toast } from 'sonner';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface ImportBatchDetailProps {
   batchId: string;
@@ -148,7 +149,9 @@ export const ImportBatchDetail = ({ batchId, onBack }: ImportBatchDetailProps) =
   if (isLoading) {
     return (
       <Card>
-        <CardContent className="py-8 text-center text-gray-500">Loading batch details...</CardContent>
+        <CardContent className="py-4">
+          <BrandedLoader size="md" message="Loading batch details..." />
+        </CardContent>
       </Card>
     );
   }

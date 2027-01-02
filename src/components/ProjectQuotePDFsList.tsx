@@ -21,6 +21,7 @@ import { DocumentPreviewModals } from '@/components/documents/DocumentPreviewMod
 import { toast } from "sonner";
 import { format, parseISO } from 'date-fns';
 import { formatCurrency } from '@/lib/utils';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface Quote {
   id: string;
@@ -139,7 +140,7 @@ export function ProjectQuotePDFsList({ projectId }: ProjectQuotePDFsListProps) {
   };
 
   if (isLoading) {
-    return <div className="text-xs text-muted-foreground p-2">Loading quote PDFs...</div>;
+    return <BrandedLoader size="sm" message="Loading quote PDFs..." />;
   }
 
   return (

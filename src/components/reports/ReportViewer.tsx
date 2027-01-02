@@ -19,6 +19,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { ChevronUp, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface ReportViewerProps {
   data: any[];
@@ -262,9 +263,7 @@ export function ReportViewer({ data, fields, isLoading, pageSize: initialPageSiz
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-muted-foreground">Loading report data...</div>
-      </div>
+      <BrandedLoader message="Loading report data..." />
     );
   }
 

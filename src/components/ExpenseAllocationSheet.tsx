@@ -21,6 +21,7 @@ import { ProjectCategory } from '@/types/project';
 import { LineItemCategory, CATEGORY_DISPLAY_MAP } from '@/types/estimate';
 import { format } from 'date-fns';
 import { parseDateOnly } from '@/utils/dateUtils';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface ExpenseAllocationSheetProps {
   open: boolean;
@@ -474,9 +475,7 @@ export const ExpenseAllocationSheet: React.FC<ExpenseAllocationSheetProps> = ({
         
         <ScrollArea className="flex-1 px-6 py-4" data-sheet-content>
           {isLoading ? (
-            <div className="flex items-center justify-center py-12">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-            </div>
+            <BrandedLoader size="md" />
           ) : expense ? (
             <div className="space-y-4">
               {/* Expense Details */}

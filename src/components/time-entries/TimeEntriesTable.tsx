@@ -6,6 +6,7 @@ import { cn, formatCurrency } from '@/lib/utils';
 import { TimeEntryListItem } from '@/types/timeEntry';
 import { TimeEntriesTableHeader } from './TimeEntriesTableHeader';
 import { TimeEntriesTableRow } from './TimeEntriesTableRow';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface TimeEntriesTableProps {
   entries: TimeEntryListItem[];
@@ -77,8 +78,8 @@ export const TimeEntriesTable: React.FC<TimeEntriesTableProps> = ({
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={visibleColumns.length + 1} className="text-center py-4 text-xs">
-                    Loading...
+                  <TableCell colSpan={visibleColumns.length + 1} className="py-2">
+                    <BrandedLoader size="sm" message="Loading time entries..." />
                   </TableCell>
                 </TableRow>
               ) : entries.length === 0 ? (

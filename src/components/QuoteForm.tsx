@@ -43,6 +43,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 interface QuoteValidationResult {
   isValid: boolean;
@@ -767,11 +768,8 @@ export const QuoteForm = ({ estimates, initialQuote, preSelectedEstimateId, onSa
     if (isEdit && !isChangeOrderQuote) {
       return (
         <Card className="compact-card">
-          <CardHeader className="p-compact">
-            <CardTitle className="text-interface">Loading Quote…</CardTitle>
-          </CardHeader>
-          <CardContent className="p-compact text-label text-muted-foreground">
-            Preparing quote for editing
+          <CardContent className="p-compact">
+            <BrandedLoader size="md" message="Loading quote…" />
           </CardContent>
         </Card>
       );

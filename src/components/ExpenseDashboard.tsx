@@ -10,6 +10,7 @@ import { formatCurrency, getExpensePayeeLabel } from '@/lib/utils';
 import { useExpenseDashboardData, type RecentExpenseRow } from '@/hooks/useExpenseDashboardData';
 import { isOperationalProject, isOverheadProject, ProjectCategory } from '@/types/project';
 import { EXPENSE_CATEGORY_DISPLAY, type ExpenseCategory } from '@/types/expense';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 /**
  * Project dashboard summary cards + category breakdown + recent list.
@@ -40,10 +41,7 @@ export const ExpenseDashboard: React.FC = () => {
 
   if (isLoading || !stats) {
     return (
-      <div className="text-center py-8 text-muted-foreground">
-        <DollarSign className="h-12 w-12 mx-auto mb-2 opacity-50 animate-pulse" />
-        <p>Loading dashboard…</p>
-      </div>
+      <BrandedLoader message="Loading dashboard…" />
     );
   }
 

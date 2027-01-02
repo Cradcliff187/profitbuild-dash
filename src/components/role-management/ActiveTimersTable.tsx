@@ -23,6 +23,7 @@ import { useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { LunchToggle } from '@/components/time-tracker/LunchToggle';
 import { DEFAULT_LUNCH_DURATION } from '@/utils/timeEntryCalculations';
 import { isPTOProject } from '@/utils/timeEntries';
+import { BrandedLoader } from '@/components/ui/branded-loader';
 
 // PTO entries should NEVER have start_time/end_time set — they're duration-only.
 // If one shows up in Active Timers it's a data-entry mistake, and force-clocking
@@ -348,7 +349,7 @@ export function ActiveTimersTable({ onTimerClosed }: ActiveTimersTableProps) {
   const selectedIsPTO = selectedTimer ? isPTOProject(selectedTimer.project_number) : false;
 
   if (loading) {
-    return <div className="text-center py-4 text-muted-foreground">Loading timers...</div>;
+    return <BrandedLoader size="sm" message="Loading timers..." />;
   }
 
   if (timers.length === 0) {
